@@ -13,7 +13,7 @@ public partial class ManageFoldersForm : Form
     private readonly BindingList<FolderEntry> _folders;
     private bool _suppressCheckedEvents;
 
-    public ManageFoldersForm(IEnumerable<FolderEntry>? folders, int maxResults)
+    public ManageFoldersForm(IEnumerable<FolderEntry>? folders, int maxResults, int maxParallelism)
     {
         InitializeComponent();
 
@@ -24,6 +24,7 @@ public partial class ManageFoldersForm : Form
         }).ToList() ?? new List<FolderEntry>());
 
         numericMaxResults.Value = ClampMaxResults(maxResults);
+        numericParallelism.Value = ClampParallelism(maxParallelism);
         RefreshListView();
     }
 
@@ -31,6 +32,9 @@ public partial class ManageFoldersForm : Form
 
     public int ResultMaxResults { get; private set; }
         = 50;
+
+    public int ResultMaxParallelism { get; private set; }
+        = 0;
 
     private decimal ClampMaxResults(int value)
     {
@@ -42,6 +46,21 @@ public partial class ManageFoldersForm : Form
         if (value > numericMaxResults.Maximum)
         {
             return numericMaxResults.Maximum;
+        }
+
+        return value;
+    }
+
+    private decimal ClampParallelism(int value)
+    {
+        if (value < numericParallelism.Minimum)
+        {
+            return numericParallelism.Minimum;
+        }
+
+        if (value > numericParallelism.Maximum)
+        {
+            return numericParallelism.Maximum;
         }
 
         return value;
@@ -144,6 +163,7 @@ public partial class ManageFoldersForm : Form
         }).ToList();
 
         ResultMaxResults = (int)numericMaxResults.Value;
+        ResultMaxParallelism = (int)numericParallelism.Value;
 
         DialogResult = DialogResult.OK;
         Close();

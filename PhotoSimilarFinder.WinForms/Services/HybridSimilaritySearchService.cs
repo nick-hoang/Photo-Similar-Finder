@@ -61,43 +61,53 @@ public sealed class HybridSimilaritySearchService : ISimilaritySearchService
 
         var candidates = EnumerateImageFiles(folders).ToList();
         var totalCount = candidates.Count;
-        var processed = 0;
-        var scored = new List<ScoredResult>(Math.Max(options.MaxResults, 32));
 
-        foreach (var file in candidates)
+        if (totalCount == 0)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            processed++;
-
-            var vector = await _cacheService.GetOrCreateAsync(file, _featureExtractor, cancellationToken).ConfigureAwait(false);
-            if (vector == null)
-            {
-                progress?.Report(new SearchProgress(processed, totalCount));
-                continue;
-            }
-
-            var score = ComputeSimilarity(queryVector, vector);
-
-            if (options.MinimumScore.HasValue && score < options.MinimumScore.Value)
-            {
-                progress?.Report(new SearchProgress(processed, totalCount));
-                continue;
-            }
-
-            scored.Add(new ScoredResult
-            {
-                Score = score,
-                FilePath = file,
-                Vector = vector
-            });
-
-            progress?.Report(new SearchProgress(processed, totalCount));
+            yield break;
         }
+
+        var processed = 0;
+        var maxQueueSize = Math.Max(Math.Max(options.MaxResults, 1), 64);
+        var topBuffer = new TopBuffer(maxQueueSize);
+
+        var degree = options.MaxDegreeOfParallelism > 0
+            ? options.MaxDegreeOfParallelism
+            : Environment.ProcessorCount;
+
+        var parallelOptions = new ParallelOptions
+        {
+            MaxDegreeOfParallelism = Math.Max(1, degree),
+            CancellationToken = cancellationToken
+        };
+
+        await Parallel.ForEachAsync(candidates, parallelOptions, async (file, ct) =>
+        {
+            var vector = await _cacheService.GetOrCreateAsync(file, _featureExtractor, ct).ConfigureAwait(false);
+
+            if (vector != null)
+            {
+                var score = ComputeSimilarity(queryVector, vector);
+
+                if (!options.MinimumScore.HasValue || score >= options.MinimumScore.Value)
+                {
+                    topBuffer.TryAdd(new ScoredResult
+                    {
+                        Score = score,
+                        FilePath = file,
+                        Vector = vector
+                    });
+                }
+            }
+
+            var current = Interlocked.Increment(ref processed);
+            progress?.Report(new SearchProgress(current, totalCount));
+        }).ConfigureAwait(false);
 
         await _cacheService.SaveAsync(cancellationToken).ConfigureAwait(false);
 
-        foreach (var result in scored
-                     .OrderByDescending(item => item.Score)
+        foreach (var result in topBuffer
+                     .DrainDescending()
                      .Take(Math.Max(1, options.MaxResults)))
         {
             var info = new FileInfo(result.FilePath);
@@ -200,6 +210,48 @@ public sealed class HybridSimilaritySearchService : ISimilaritySearchService
         public required ImageFeatureVector Vector { get; init; }
 
         public required double Score { get; init; }
+    }
+
+    private sealed class TopBuffer
+    {
+        private readonly object _sync = new();
+        private readonly PriorityQueue<ScoredResult, double> _queue = new();
+        private readonly int _capacity;
+
+        public TopBuffer(int capacity)
+        {
+            _capacity = capacity;
+        }
+
+        public void TryAdd(ScoredResult result)
+        {
+            lock (_sync)
+            {
+                if (_queue.Count < _capacity)
+                {
+                    _queue.Enqueue(result, result.Score);
+                    return;
+                }
+
+                if (_queue.TryPeek(out _, out var minScore) && result.Score > minScore)
+                {
+                    _queue.Dequeue();
+                    _queue.Enqueue(result, result.Score);
+                }
+            }
+        }
+
+        public IReadOnlyList<ScoredResult> DrainDescending()
+        {
+            var list = new List<ScoredResult>(_queue.Count);
+            while (_queue.TryDequeue(out var element, out _))
+            {
+                list.Add(element);
+            }
+
+            list.Sort(static (a, b) => b.Score.CompareTo(a.Score));
+            return list;
+        }
     }
 }
 

@@ -108,13 +108,14 @@ public partial class MainForm : Form
 
     private async Task ShowManageFoldersDialog(bool initialLaunch = false)
     {
-        using var dialog = new ManageFoldersForm(_settings.SourceFolders, _settings.MaxResults);
+        using var dialog = new ManageFoldersForm(_settings.SourceFolders, _settings.MaxResults, _settings.MaxParallelism);
         var result = dialog.ShowDialog(this);
 
         if (result == DialogResult.OK)
         {
             _settings.SourceFolders = dialog.ResultFolders.ToList();
             _settings.MaxResults = dialog.ResultMaxResults;
+            _settings.MaxParallelism = dialog.ResultMaxParallelism;
             await SaveSettingsAsync().ConfigureAwait(false);
             UpdateFolderSummary();
         }
@@ -161,7 +162,11 @@ public partial class MainForm : Form
         UpdateStatus("Searching...");
 
         _searchCts = new CancellationTokenSource();
-        var options = new SimilaritySearchOptions { MaxResults = Math.Max(1, _settings.MaxResults) };
+        var options = new SimilaritySearchOptions
+        {
+            MaxResults = Math.Max(1, _settings.MaxResults),
+            MaxDegreeOfParallelism = _settings.MaxParallelism
+        };
         var progress = new Progress<SearchProgress>(UpdateProgress);
 
         try
@@ -477,7 +482,7 @@ public partial class MainForm : Form
         var total = _settings.SourceFolders.Count;
         lblFoldersInfo.Text = total == 0
             ? "No folders configured"
-            : $"Source folders: {enabled} enabled out of {total} (Max results: {_settings.MaxResults})";
+            : $"Source folders: {enabled} enabled out of {total} (Max results: {_settings.MaxResults}, Parallel workers: {(_settings.MaxParallelism <= 0 ? "Auto" : _settings.MaxParallelism)})";
     }
 
     private static string FormatBytes(long bytes)

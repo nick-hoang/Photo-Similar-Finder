@@ -42,6 +42,14 @@
 - Allow future upgrades (e.g., ML.NET embeddings or LPIPS re-ranking) by keeping the interface contract intact and encapsulating feature logic inside dedicated services.
 - Run similarity search asynchronously and report progress while scoring, ensuring UI updates happen on the main thread.
 
+### Performance Optimisation Strategy
+- Profile search runs (feature extraction vs. scoring vs. IO) using timetable logs and PerfView to identify hotspots.
+- Pre-compute and cache feature vectors for configured folders; reuse `FeatureCacheService` with disk-backed persistence and bounded in-memory dictionary (LRU style) to control RAM usage.
+- Execute candidate scoring with `Parallel.ForEachAsync`, configurable max parallelism, to leverage multi-core CPUs while respecting cancellation.
+- Maintain only the best `N` candidates via a priority queue (min-heap) to minimise memory footprint and avoid full-list sorts.
+- Short-circuit low-similarity files with quick heuristics (hash distance, colour buckets) before full scoring; expose thresholds in settings for tuning.
+- Refresh directory inventories efficiently—cache file metadata and only rescan on timestamp changes.
+
 ### Thumbnail & Metadata Handling
 - Implement `ThumbnailCacheService` storing cached thumbnails keyed by file hash + timestamp.
 - During search, check cache before generating new thumbnail; update cache when source file changes.
@@ -60,8 +68,9 @@
 4. Implement folder management dialog, configuration persistence, and drag/drop for query images.
 5. Wire search button to the hybrid similarity service, streaming results asynchronously and prefetching thumbnails.
 6. Add custom cell painting/formatting to maintain thumbnail aspect ratios and caching support; hook preview panel to selection changes.
-7. Integrate context menu actions, status updates, error handling, and feature cache persistence.
-8. Plan automated/unit tests for settings, thumbnail cache, feature extraction, and hybrid scoring; add hooks for future ML-based ranking enhancements.
+7. Integrate context menu actions, status updates, error handling, feature cache persistence, and new performance options (parallelism, thresholds).
+8. Implement top-N priority queue buffering and parallel scoring to boost performance; profile and iterate based on metrics.
+9. Plan automated/unit tests for settings, thumbnail cache, feature extraction, hybrid scoring, and regression/performance benchmarks.
 
 ### Validation & Testing
 - Manual tests: multiple folders, missing folders, large images, repeated searches, drag/drop scenarios, and visual inspection of top-ranked matches.

@@ -34,6 +34,8 @@ partial class ManageFoldersForm
         settingsPanel = new System.Windows.Forms.FlowLayoutPanel();
         lblMaxResults = new System.Windows.Forms.Label();
         numericMaxResults = new System.Windows.Forms.NumericUpDown();
+        lblParallelism = new System.Windows.Forms.Label();
+        numericParallelism = new System.Windows.Forms.NumericUpDown();
         confirmPanel = new System.Windows.Forms.FlowLayoutPanel();
         btnOk = new System.Windows.Forms.Button();
         btnCancel = new System.Windows.Forms.Button();
@@ -41,6 +43,7 @@ partial class ManageFoldersForm
         actionButtonsPanel.SuspendLayout();
         settingsPanel.SuspendLayout();
         ((System.ComponentModel.ISupportInitialize)numericMaxResults).BeginInit();
+        ((System.ComponentModel.ISupportInitialize)numericParallelism).BeginInit();
         confirmPanel.SuspendLayout();
         SuspendLayout();
         // 
@@ -152,9 +155,11 @@ partial class ManageFoldersForm
         settingsPanel.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
         settingsPanel.Controls.Add(lblMaxResults);
         settingsPanel.Controls.Add(numericMaxResults);
+        settingsPanel.Controls.Add(lblParallelism);
+        settingsPanel.Controls.Add(numericParallelism);
         settingsPanel.Location = new System.Drawing.Point(440, 15);
         settingsPanel.Name = "settingsPanel";
-        settingsPanel.Size = new System.Drawing.Size(182, 50);
+        settingsPanel.Size = new System.Drawing.Size(372, 50);
         settingsPanel.TabIndex = 1;
         settingsPanel.WrapContents = false;
         // 
@@ -178,6 +183,26 @@ partial class ManageFoldersForm
         numericMaxResults.Size = new System.Drawing.Size(77, 23);
         numericMaxResults.TabIndex = 1;
         numericMaxResults.Value = new decimal(new int[] { 50, 0, 0, 0 });
+        // 
+        // lblParallelism
+        // 
+        lblParallelism.Anchor = System.Windows.Forms.AnchorStyles.Left;
+        lblParallelism.AutoSize = true;
+        lblParallelism.Location = new System.Drawing.Point(185, 17);
+        lblParallelism.Margin = new System.Windows.Forms.Padding(3, 0, 0, 0);
+        lblParallelism.Name = "lblParallelism";
+        lblParallelism.Size = new System.Drawing.Size(111, 15);
+        lblParallelism.TabIndex = 2;
+        lblParallelism.Text = "Parallel workers:";
+        // 
+        // numericParallelism
+        // 
+        numericParallelism.Anchor = System.Windows.Forms.AnchorStyles.Left;
+        numericParallelism.Location = new System.Drawing.Point(296, 15);
+        numericParallelism.Maximum = new decimal(new int[] { 64, 0, 0, 0 });
+        numericParallelism.Name = "numericParallelism";
+        numericParallelism.Size = new System.Drawing.Size(73, 23);
+        numericParallelism.TabIndex = 3;
         // 
         // confirmPanel
         // 
@@ -237,6 +262,7 @@ partial class ManageFoldersForm
         settingsPanel.ResumeLayout(false);
         settingsPanel.PerformLayout();
         ((System.ComponentModel.ISupportInitialize)numericMaxResults).EndInit();
+        ((System.ComponentModel.ISupportInitialize)numericParallelism).EndInit();
         confirmPanel.ResumeLayout(false);
         confirmPanel.PerformLayout();
         ResumeLayout(false);
@@ -256,6 +282,8 @@ partial class ManageFoldersForm
     private System.Windows.Forms.FlowLayoutPanel settingsPanel;
     private System.Windows.Forms.Label lblMaxResults;
     private System.Windows.Forms.NumericUpDown numericMaxResults;
+    private System.Windows.Forms.Label lblParallelism;
+    private System.Windows.Forms.NumericUpDown numericParallelism;
     private System.Windows.Forms.FlowLayoutPanel confirmPanel;
     private System.Windows.Forms.Button btnOk;
     private System.Windows.Forms.Button btnCancel;

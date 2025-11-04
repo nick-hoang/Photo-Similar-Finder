@@ -12,6 +12,11 @@ public class AppSettings
     /// </summary>
     public int MaxResults { get; set; } = 50;
 
+    /// <summary>
+    /// Maximum number of worker threads for similarity scoring (0 = auto).
+    /// </summary>
+    public int MaxParallelism { get; set; } = 0;
+
     public static AppSettings CreateDefault() => new();
 
     public IEnumerable<string> GetEnabledFolders()

@@ -6,5 +6,10 @@ public class SimilaritySearchOptions
 
     public double? MinimumScore { get; init; }
         = null;
+
+    /// <summary>
+    /// Maximum degree of parallelism for similarity scoring (0 = auto).
+    /// </summary>
+    public int MaxDegreeOfParallelism { get; init; } = 0;
 }
 
