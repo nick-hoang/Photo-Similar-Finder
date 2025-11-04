@@ -3,7 +3,7 @@
 ### Overview
 - Build a Windows desktop application using WinForms on .NET (8 preferred; 6 acceptable) that finds images similar to a selected query image.
 - Provide a main form where users choose a query image, trigger a search, manage one or more source folders, and review results in a grid.
-- Ensure smooth handling of images with varying aspect ratios through thumbnail scaling and preview techniques.
+- Combine perceptual hashing and colour histogram analysis for higher quality similarity scoring, while preserving responsive UI/UX and consistent aspect ratios.
 
 ### User Workflow
 - Launch app → load persisted folder configuration → prompt if none configured.
@@ -37,9 +37,10 @@
 
 ### Similarity Search Architecture
 - Define `ISimilaritySearchService` interface returning ranked `SimilarityResult` objects (path, score, dimensions, thumbnail path).
-- Provide initial mock implementation returning random results for UI development.
-- Later integrate real similarity engine (e.g., ML.NET or external embedding service) without altering UI layer.
-- Run similarity search asynchronously (`Task.Run`) and marshal progress back to UI thread via `SynchronizationContext.Post` or `BeginInvoke`.
+- Implement a `HybridSimilaritySearchService` that blends perceptual hash distance and RGB histogram cosine similarity, weighting both signals to produce stable scores.
+- Reuse `ImageFeatureExtractor` to compute reusable features (64-bin RGB histogram + 32×32 pHash) and `FeatureCacheService` to persist vectors keyed by file metadata.
+- Allow future upgrades (e.g., ML.NET embeddings or LPIPS re-ranking) by keeping the interface contract intact and encapsulating feature logic inside dedicated services.
+- Run similarity search asynchronously and report progress while scoring, ensuring UI updates happen on the main thread.
 
 ### Thumbnail & Metadata Handling
 - Implement `ThumbnailCacheService` storing cached thumbnails keyed by file hash + timestamp.
@@ -54,17 +55,16 @@
 
 ### Implementation Steps
 1. Scaffold WinForms solution (`PhotoSimilarFinder.sln`) with `PhotoSimilarFinder.WinForms` project targeting `net8.0-windows`.
-2. Create core services: `SettingsService`, `ThumbnailCacheService`, `SimilarityServiceMock`.
-3. Build `MainForm` layout with query image picker, status strip, results grid, preview pane.
-4. Implement folder management dialog and settings persistence integration.
-5. Wire search button to async mock similarity service; populate results grid with data binding.
-6. Add custom cell painting/formatting to maintain thumbnail aspect ratios and caching support.
-7. Implement detailed preview panel and context menu actions.
-8. Integrate logging, error handling, and unit tests for services.
-9. Prepare for future similarity backend integration (define interfaces, dependency injection setup).
+2. Create shared services: `SettingsService`, `ThumbnailCacheService`, `ImageFeatureExtractor`, `FeatureCacheService`, and `HybridSimilaritySearchService` implementing `ISimilaritySearchService`.
+3. Build `MainForm` layout with query image picker, status strip, results grid, preview pane, and command buttons.
+4. Implement folder management dialog, configuration persistence, and drag/drop for query images.
+5. Wire search button to the hybrid similarity service, streaming results asynchronously and prefetching thumbnails.
+6. Add custom cell painting/formatting to maintain thumbnail aspect ratios and caching support; hook preview panel to selection changes.
+7. Integrate context menu actions, status updates, error handling, and feature cache persistence.
+8. Plan automated/unit tests for settings, thumbnail cache, feature extraction, and hybrid scoring; add hooks for future ML-based ranking enhancements.
 
 ### Validation & Testing
-- Manual tests: multiple folders, missing folders, large images, repeated searches, drag/drop scenarios.
-- Automated tests: unit tests for settings persistence, thumbnail cache, and similarity service stubs.
-- Optional UI automation via WinAppDriver for smoke testing main flow.
+- Manual tests: multiple folders, missing folders, large images, repeated searches, drag/drop scenarios, and visual inspection of top-ranked matches.
+- Automated tests: unit tests for settings persistence, thumbnail cache, feature extraction accuracy, and hybrid similarity scoring edge cases.
+- Optional UI automation via WinAppDriver for smoke testing main flow; add offline evaluation dataset for regression tracking if ML enhancements are introduced.
 
