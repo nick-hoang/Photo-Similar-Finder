@@ -42,6 +42,7 @@ public partial class MainForm : Form
         InitializeComponent();
 
         resultsBindingSource.DataSource = _results;
+        gridResults.DataError += GridResults_DataError;
         AllowDrop = true;
     }
 
@@ -438,6 +439,12 @@ public partial class MainForm : Form
         }
     }
 
+    private void GridResults_DataError(object? sender, DataGridViewDataErrorEventArgs e)
+    {
+        e.Cancel = true;
+        e.ThrowException = false;
+    }
+
     private void PictureQuery_DragEnter(object? sender, DragEventArgs e)
     {
         if (e.Data?.GetDataPresent(DataFormats.FileDrop) == true)
@@ -501,6 +508,14 @@ public partial class MainForm : Form
         {
             MessageBox.Show(this, $"Unable to open file. {ex.Message}", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        CancelSearch();
+        gridResults.DataSource = null;
+        resultsBindingSource.DataSource = null;
+        base.OnFormClosing(e);
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
