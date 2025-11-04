@@ -1,0 +1,13 @@
+using System.Threading;
+using System.Threading.Tasks;
+using PhotoSimilarFinder.WinForms.Models;
+
+namespace PhotoSimilarFinder.WinForms.Services;
+
+public interface ISettingsService
+{
+    Task<AppSettings> LoadAsync(CancellationToken cancellationToken = default);
+
+    Task SaveAsync(AppSettings settings, CancellationToken cancellationToken = default);
+}
+

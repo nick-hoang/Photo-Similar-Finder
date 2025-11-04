@@ -1,0 +1,152 @@
+using System;
+using System.Collections.Concurrent;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace PhotoSimilarFinder.WinForms.Services;
+
+public sealed class ThumbnailCacheService : IDisposable
+{
+    private readonly ConcurrentDictionary<string, CacheEntry> _memoryCache = new(StringComparer.OrdinalIgnoreCase);
+
+    public Task<Image?> GetThumbnailAsync(string filePath, int maxEdge, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        {
+            return Task.FromResult<Image?>(null);
+        }
+
+        if (maxEdge <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxEdge), "Max edge must be greater than zero.");
+        }
+
+        return Task.Run(() => GetOrCreateThumbnail(filePath, maxEdge, cancellationToken), cancellationToken);
+    }
+
+    public void Clear()
+    {
+        foreach (var entry in _memoryCache.Values)
+        {
+            entry.Image.Dispose();
+        }
+
+        _memoryCache.Clear();
+    }
+
+    public void Dispose()
+    {
+        Clear();
+        GC.SuppressFinalize(this);
+    }
+
+    private Image? GetOrCreateThumbnail(string filePath, int maxEdge, CancellationToken cancellationToken)
+    {
+        var lastWrite = File.GetLastWriteTimeUtc(filePath);
+        var cacheKey = BuildCacheKey(filePath, maxEdge);
+
+        if (_memoryCache.TryGetValue(cacheKey, out var entry) && entry.LastWriteUtc == lastWrite)
+        {
+            entry.LastAccessUtc = DateTime.UtcNow;
+            return Clone(entry.Image);
+        }
+
+        var thumbnail = CreateThumbnail(filePath, maxEdge, cancellationToken);
+        if (thumbnail == null)
+        {
+            return null;
+        }
+
+        var newEntry = new CacheEntry(thumbnail, lastWrite, DateTime.UtcNow);
+        _memoryCache.AddOrUpdate(cacheKey, newEntry, (_, oldEntry) =>
+        {
+            oldEntry.Image.Dispose();
+            return newEntry;
+        });
+
+        return Clone(thumbnail);
+    }
+
+    private static Image? CreateThumbnail(string filePath, int maxEdge, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var originalStream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var original = Image.FromStream(originalStream, useEmbeddedColorManagement: false, validateImageData: false);
+
+        var targetSize = CalculateTargetSize(original.Size, maxEdge);
+
+        var bitmap = new Bitmap(maxEdge, maxEdge, PixelFormat.Format32bppArgb);
+        bitmap.SetResolution(original.HorizontalResolution, original.VerticalResolution);
+
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.Clear(Color.FromArgb(240, 240, 240));
+        graphics.CompositingQuality = CompositingQuality.HighQuality;
+        graphics.SmoothingMode = SmoothingMode.HighQuality;
+        graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+        var destination = new Rectangle(
+            (maxEdge - targetSize.Width) / 2,
+            (maxEdge - targetSize.Height) / 2,
+            targetSize.Width,
+            targetSize.Height);
+
+        cancellationToken.ThrowIfCancellationRequested();
+        graphics.DrawImage(original, destination);
+
+        return bitmap;
+    }
+
+    private static Size CalculateTargetSize(Size original, int maxEdge)
+    {
+        if (original.Width == 0 || original.Height == 0)
+        {
+            return new Size(Math.Min(maxEdge, Math.Max(original.Width, 1)), Math.Min(maxEdge, Math.Max(original.Height, 1)));
+        }
+
+        var maxDimension = Math.Max(original.Width, original.Height);
+        if (maxDimension <= maxEdge)
+        {
+            return original;
+        }
+
+        var scale = (double)maxEdge / maxDimension;
+        return new Size(
+            width: Math.Max(1, (int)Math.Round(original.Width * scale)),
+            height: Math.Max(1, (int)Math.Round(original.Height * scale)));
+    }
+
+    private static Image Clone(Image source)
+        => (Image)source.Clone();
+
+    private static string BuildCacheKey(string path, int maxEdge)
+        => string.Create(path.Length + 8, (path, maxEdge), static (span, state) =>
+        {
+            var (p, size) = state;
+            p.AsSpan().CopyTo(span);
+            var suffix = $"|{size}";
+            suffix.AsSpan().CopyTo(span[p.Length..]);
+        });
+
+    private sealed class CacheEntry
+    {
+        public CacheEntry(Image image, DateTime lastWriteUtc, DateTime lastAccessUtc)
+        {
+            Image = image;
+            LastWriteUtc = lastWriteUtc;
+            LastAccessUtc = lastAccessUtc;
+        }
+
+        public Image Image { get; }
+
+        public DateTime LastWriteUtc { get; }
+
+        public DateTime LastAccessUtc { get; set; }
+    }
+}
+

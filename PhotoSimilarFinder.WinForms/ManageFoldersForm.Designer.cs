@@ -1,0 +1,263 @@
+namespace PhotoSimilarFinder.WinForms;
+
+partial class ManageFoldersForm
+{
+    /// <summary>
+    ///  Required designer variable.
+    /// </summary>
+    private System.ComponentModel.IContainer components = null;
+
+    /// <inheritdoc />
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && (components != null))
+        {
+            components.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+
+    #region Windows Form Designer generated code
+
+    private void InitializeComponent()
+    {
+        components = new System.ComponentModel.Container();
+        listViewFolders = new System.Windows.Forms.ListView();
+        columnHeaderPath = new System.Windows.Forms.ColumnHeader();
+        columnHeaderStatus = new System.Windows.Forms.ColumnHeader();
+        bottomPanel = new System.Windows.Forms.Panel();
+        actionButtonsPanel = new System.Windows.Forms.FlowLayoutPanel();
+        btnAddFolder = new System.Windows.Forms.Button();
+        btnRemoveFolder = new System.Windows.Forms.Button();
+        btnEnableAll = new System.Windows.Forms.Button();
+        btnDisableAll = new System.Windows.Forms.Button();
+        settingsPanel = new System.Windows.Forms.FlowLayoutPanel();
+        lblMaxResults = new System.Windows.Forms.Label();
+        numericMaxResults = new System.Windows.Forms.NumericUpDown();
+        confirmPanel = new System.Windows.Forms.FlowLayoutPanel();
+        btnOk = new System.Windows.Forms.Button();
+        btnCancel = new System.Windows.Forms.Button();
+        bottomPanel.SuspendLayout();
+        actionButtonsPanel.SuspendLayout();
+        settingsPanel.SuspendLayout();
+        ((System.ComponentModel.ISupportInitialize)numericMaxResults).BeginInit();
+        confirmPanel.SuspendLayout();
+        SuspendLayout();
+        // 
+        // listViewFolders
+        // 
+        listViewFolders.CheckBoxes = true;
+        listViewFolders.Columns.AddRange(new System.Windows.Forms.ColumnHeader[] { columnHeaderPath, columnHeaderStatus });
+        listViewFolders.Dock = System.Windows.Forms.DockStyle.Fill;
+        listViewFolders.FullRowSelect = true;
+        listViewFolders.GridLines = true;
+        listViewFolders.HeaderStyle = System.Windows.Forms.ColumnHeaderStyle.Nonclickable;
+        listViewFolders.HideSelection = false;
+        listViewFolders.Location = new System.Drawing.Point(0, 0);
+        listViewFolders.MultiSelect = false;
+        listViewFolders.Name = "listViewFolders";
+        listViewFolders.Size = new System.Drawing.Size(784, 361);
+        listViewFolders.TabIndex = 0;
+        listViewFolders.UseCompatibleStateImageBehavior = false;
+        listViewFolders.View = System.Windows.Forms.View.Details;
+        listViewFolders.ItemChecked += ListViewFolders_ItemChecked;
+        // 
+        // columnHeaderPath
+        // 
+        columnHeaderPath.Text = "Folder Path";
+        columnHeaderPath.Width = 580;
+        // 
+        // columnHeaderStatus
+        // 
+        columnHeaderStatus.Text = "Status";
+        columnHeaderStatus.Width = 120;
+        // 
+        // bottomPanel
+        // 
+        bottomPanel.Controls.Add(confirmPanel);
+        bottomPanel.Controls.Add(settingsPanel);
+        bottomPanel.Controls.Add(actionButtonsPanel);
+        bottomPanel.Dock = System.Windows.Forms.DockStyle.Bottom;
+        bottomPanel.Location = new System.Drawing.Point(0, 361);
+        bottomPanel.Name = "bottomPanel";
+        bottomPanel.Padding = new System.Windows.Forms.Padding(12);
+        bottomPanel.Size = new System.Drawing.Size(784, 80);
+        bottomPanel.TabIndex = 1;
+        // 
+        // actionButtonsPanel
+        // 
+        actionButtonsPanel.AutoSize = true;
+        actionButtonsPanel.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+        actionButtonsPanel.Controls.Add(btnAddFolder);
+        actionButtonsPanel.Controls.Add(btnRemoveFolder);
+        actionButtonsPanel.Controls.Add(btnEnableAll);
+        actionButtonsPanel.Controls.Add(btnDisableAll);
+        actionButtonsPanel.Location = new System.Drawing.Point(15, 15);
+        actionButtonsPanel.Name = "actionButtonsPanel";
+        actionButtonsPanel.Size = new System.Drawing.Size(396, 58);
+        actionButtonsPanel.TabIndex = 0;
+        // 
+        // btnAddFolder
+        // 
+        btnAddFolder.AutoSize = true;
+        btnAddFolder.Location = new System.Drawing.Point(3, 3);
+        btnAddFolder.Name = "btnAddFolder";
+        btnAddFolder.Padding = new System.Windows.Forms.Padding(10, 5, 10, 5);
+        btnAddFolder.Size = new System.Drawing.Size(88, 50);
+        btnAddFolder.TabIndex = 0;
+        btnAddFolder.Text = "Add";
+        btnAddFolder.UseVisualStyleBackColor = true;
+        btnAddFolder.Click += BtnAddFolder_Click;
+        // 
+        // btnRemoveFolder
+        // 
+        btnRemoveFolder.AutoSize = true;
+        btnRemoveFolder.Location = new System.Drawing.Point(97, 3);
+        btnRemoveFolder.Name = "btnRemoveFolder";
+        btnRemoveFolder.Padding = new System.Windows.Forms.Padding(10, 5, 10, 5);
+        btnRemoveFolder.Size = new System.Drawing.Size(105, 50);
+        btnRemoveFolder.TabIndex = 1;
+        btnRemoveFolder.Text = "Remove";
+        btnRemoveFolder.UseVisualStyleBackColor = true;
+        btnRemoveFolder.Click += BtnRemoveFolder_Click;
+        // 
+        // btnEnableAll
+        // 
+        btnEnableAll.AutoSize = true;
+        btnEnableAll.Location = new System.Drawing.Point(208, 3);
+        btnEnableAll.Name = "btnEnableAll";
+        btnEnableAll.Padding = new System.Windows.Forms.Padding(10, 5, 10, 5);
+        btnEnableAll.Size = new System.Drawing.Size(85, 50);
+        btnEnableAll.TabIndex = 2;
+        btnEnableAll.Text = "Enable All";
+        btnEnableAll.UseVisualStyleBackColor = true;
+        btnEnableAll.Click += BtnEnableAll_Click;
+        // 
+        // btnDisableAll
+        // 
+        btnDisableAll.AutoSize = true;
+        btnDisableAll.Location = new System.Drawing.Point(299, 3);
+        btnDisableAll.Name = "btnDisableAll";
+        btnDisableAll.Padding = new System.Windows.Forms.Padding(10, 5, 10, 5);
+        btnDisableAll.Size = new System.Drawing.Size(94, 50);
+        btnDisableAll.TabIndex = 3;
+        btnDisableAll.Text = "Disable All";
+        btnDisableAll.UseVisualStyleBackColor = true;
+        btnDisableAll.Click += BtnDisableAll_Click;
+        // 
+        // settingsPanel
+        // 
+        settingsPanel.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
+        settingsPanel.AutoSize = true;
+        settingsPanel.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+        settingsPanel.Controls.Add(lblMaxResults);
+        settingsPanel.Controls.Add(numericMaxResults);
+        settingsPanel.Location = new System.Drawing.Point(440, 15);
+        settingsPanel.Name = "settingsPanel";
+        settingsPanel.Size = new System.Drawing.Size(182, 50);
+        settingsPanel.TabIndex = 1;
+        settingsPanel.WrapContents = false;
+        // 
+        // lblMaxResults
+        // 
+        lblMaxResults.Anchor = System.Windows.Forms.AnchorStyles.Left;
+        lblMaxResults.AutoSize = true;
+        lblMaxResults.Location = new System.Drawing.Point(3, 17);
+        lblMaxResults.Name = "lblMaxResults";
+        lblMaxResults.Size = new System.Drawing.Size(93, 15);
+        lblMaxResults.TabIndex = 0;
+        lblMaxResults.Text = "Max results:";
+        // 
+        // numericMaxResults
+        // 
+        numericMaxResults.Anchor = System.Windows.Forms.AnchorStyles.Left;
+        numericMaxResults.Location = new System.Drawing.Point(102, 15);
+        numericMaxResults.Maximum = new decimal(new int[] { 500, 0, 0, 0 });
+        numericMaxResults.Minimum = new decimal(new int[] { 1, 0, 0, 0 });
+        numericMaxResults.Name = "numericMaxResults";
+        numericMaxResults.Size = new System.Drawing.Size(77, 23);
+        numericMaxResults.TabIndex = 1;
+        numericMaxResults.Value = new decimal(new int[] { 50, 0, 0, 0 });
+        // 
+        // confirmPanel
+        // 
+        confirmPanel.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
+        confirmPanel.AutoSize = true;
+        confirmPanel.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+        confirmPanel.Controls.Add(btnOk);
+        confirmPanel.Controls.Add(btnCancel);
+        confirmPanel.Location = new System.Drawing.Point(628, 15);
+        confirmPanel.Name = "confirmPanel";
+        confirmPanel.Size = new System.Drawing.Size(141, 50);
+        confirmPanel.TabIndex = 2;
+        // 
+        // btnOk
+        // 
+        btnOk.AutoSize = true;
+        btnOk.Location = new System.Drawing.Point(3, 3);
+        btnOk.Name = "btnOk";
+        btnOk.Padding = new System.Windows.Forms.Padding(10, 5, 10, 5);
+        btnOk.Size = new System.Drawing.Size(56, 50);
+        btnOk.TabIndex = 0;
+        btnOk.Text = "OK";
+        btnOk.UseVisualStyleBackColor = true;
+        btnOk.Click += BtnOk_Click;
+        // 
+        // btnCancel
+        // 
+        btnCancel.AutoSize = true;
+        btnCancel.DialogResult = System.Windows.Forms.DialogResult.Cancel;
+        btnCancel.Location = new System.Drawing.Point(65, 3);
+        btnCancel.Name = "btnCancel";
+        btnCancel.Padding = new System.Windows.Forms.Padding(10, 5, 10, 5);
+        btnCancel.Size = new System.Drawing.Size(73, 50);
+        btnCancel.TabIndex = 1;
+        btnCancel.Text = "Cancel";
+        btnCancel.UseVisualStyleBackColor = true;
+        // 
+        // ManageFoldersForm
+        // 
+        AcceptButton = btnOk;
+        AutoScaleDimensions = new System.Drawing.SizeF(7F, 15F);
+        AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
+        CancelButton = btnCancel;
+        ClientSize = new System.Drawing.Size(784, 441);
+        Controls.Add(listViewFolders);
+        Controls.Add(bottomPanel);
+        FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        Name = "ManageFoldersForm";
+        StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
+        Text = "Manage Source Folders";
+        bottomPanel.ResumeLayout(false);
+        bottomPanel.PerformLayout();
+        actionButtonsPanel.ResumeLayout(false);
+        actionButtonsPanel.PerformLayout();
+        settingsPanel.ResumeLayout(false);
+        settingsPanel.PerformLayout();
+        ((System.ComponentModel.ISupportInitialize)numericMaxResults).EndInit();
+        confirmPanel.ResumeLayout(false);
+        confirmPanel.PerformLayout();
+        ResumeLayout(false);
+    }
+
+    #endregion
+
+    private System.Windows.Forms.ListView listViewFolders;
+    private System.Windows.Forms.ColumnHeader columnHeaderPath;
+    private System.Windows.Forms.ColumnHeader columnHeaderStatus;
+    private System.Windows.Forms.Panel bottomPanel;
+    private System.Windows.Forms.FlowLayoutPanel actionButtonsPanel;
+    private System.Windows.Forms.Button btnAddFolder;
+    private System.Windows.Forms.Button btnRemoveFolder;
+    private System.Windows.Forms.Button btnEnableAll;
+    private System.Windows.Forms.Button btnDisableAll;
+    private System.Windows.Forms.FlowLayoutPanel settingsPanel;
+    private System.Windows.Forms.Label lblMaxResults;
+    private System.Windows.Forms.NumericUpDown numericMaxResults;
+    private System.Windows.Forms.FlowLayoutPanel confirmPanel;
+    private System.Windows.Forms.Button btnOk;
+    private System.Windows.Forms.Button btnCancel;
+}
+
