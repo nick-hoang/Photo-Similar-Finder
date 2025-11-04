@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using PhotoSimilarFinder.WinForms.Features;
@@ -31,7 +32,8 @@ public sealed class ImageFeatureExtractor
         cancellationToken.ThrowIfCancellationRequested();
 
         var hash = ComputePerceptualHash(bitmap);
-        var histogram = ComputeHistogram(bitmap);
+        var histogram = new float[HistogramLength];
+        var averageColor = ComputeHistogramAndAverage(bitmap, histogram);
 
         var info = new FileInfo(filePath);
         return new ImageFeatureVector
@@ -40,6 +42,7 @@ public sealed class ImageFeatureExtractor
             Histogram = histogram,
             Width = bitmap.Width,
             Height = bitmap.Height,
+            AverageColor = averageColor,
             LastModifiedUtc = info.LastWriteTimeUtc,
             FileSizeBytes = info.Length
         };
@@ -89,15 +92,18 @@ public sealed class ImageFeatureExtractor
         return hash;
     }
 
-    private static float[] ComputeHistogram(Bitmap bitmap)
+    private static Vector3 ComputeHistogramAndAverage(Bitmap bitmap, float[] histogram)
     {
-        var histogram = new float[HistogramLength];
         var width = bitmap.Width;
         var height = bitmap.Height;
         if (width == 0 || height == 0)
         {
-            return histogram;
+            return Vector3.Zero;
         }
+
+        long totalR = 0;
+        long totalG = 0;
+        long totalB = 0;
 
         for (var y = 0; y < height; y++)
         {
@@ -109,6 +115,10 @@ public sealed class ImageFeatureExtractor
                 var bBin = pixel.B * HistogramBinsPerChannel / 256;
                 var index = rBin * HistogramBinsPerChannel * HistogramBinsPerChannel + gBin * HistogramBinsPerChannel + bBin;
                 histogram[index]++;
+
+                totalR += pixel.R;
+                totalG += pixel.G;
+                totalB += pixel.B;
             }
         }
 
@@ -118,7 +128,13 @@ public sealed class ImageFeatureExtractor
             histogram[i] /= totalPixels;
         }
 
-        return histogram;
+        if (totalPixels == 0)
+        {
+            return Vector3.Zero;
+        }
+
+        var factor = 1f / totalPixels;
+        return new Vector3((float)(totalR * factor / 255.0), (float)(totalG * factor / 255.0), (float)(totalB * factor / 255.0));
     }
 }
 

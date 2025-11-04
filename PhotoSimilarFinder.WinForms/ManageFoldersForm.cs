@@ -13,7 +13,16 @@ public partial class ManageFoldersForm : Form
     private readonly BindingList<FolderEntry> _folders;
     private bool _suppressCheckedEvents;
 
-    public ManageFoldersForm(IEnumerable<FolderEntry>? folders, int maxResults, int maxParallelism)
+    public ManageFoldersForm(
+        IEnumerable<FolderEntry>? folders,
+        int maxResults,
+        int maxParallelism,
+        bool enablePrefetch,
+        int cacheLimitMb,
+        int hashTolerance,
+        double colorTolerance,
+        bool showMetrics,
+        bool enablePrefilter)
     {
         InitializeComponent();
 
@@ -25,6 +34,12 @@ public partial class ManageFoldersForm : Form
 
         numericMaxResults.Value = ClampMaxResults(maxResults);
         numericParallelism.Value = ClampParallelism(maxParallelism);
+        numericCacheLimit.Value = ClampCacheLimit(cacheLimitMb);
+        numericHashTolerance.Value = ClampHashTolerance(hashTolerance);
+        numericColorTolerance.Value = ClampColorTolerance(colorTolerance);
+        chkPrefetch.Checked = enablePrefetch;
+        chkPrefilter.Checked = enablePrefilter;
+        chkShowMetrics.Checked = showMetrics;
         RefreshListView();
     }
 
@@ -35,6 +50,24 @@ public partial class ManageFoldersForm : Form
 
     public int ResultMaxParallelism { get; private set; }
         = 0;
+
+    public int ResultCacheLimitMb { get; private set; }
+        = 256;
+
+    public int ResultHashTolerance { get; private set; }
+        = 12;
+
+    public double ResultColorTolerance { get; private set; }
+        = 0.25;
+
+    public bool ResultPrefetchEnabled { get; private set; }
+        = true;
+
+    public bool ResultShowMetrics { get; private set; }
+        = true;
+
+    public bool ResultPrefilterEnabled { get; private set; }
+        = true;
 
     private decimal ClampMaxResults(int value)
     {
@@ -64,6 +97,52 @@ public partial class ManageFoldersForm : Form
         }
 
         return value;
+    }
+
+    private decimal ClampCacheLimit(int value)
+    {
+        if (value < numericCacheLimit.Minimum)
+        {
+            return numericCacheLimit.Minimum;
+        }
+
+        if (value > numericCacheLimit.Maximum)
+        {
+            return numericCacheLimit.Maximum;
+        }
+
+        return value;
+    }
+
+    private decimal ClampHashTolerance(int value)
+    {
+        if (value < numericHashTolerance.Minimum)
+        {
+            return numericHashTolerance.Minimum;
+        }
+
+        if (value > numericHashTolerance.Maximum)
+        {
+            return numericHashTolerance.Maximum;
+        }
+
+        return value;
+    }
+
+    private decimal ClampColorTolerance(double value)
+    {
+        var percent = (decimal)Math.Clamp(value * 100d, 0d, 100d);
+        if (percent < numericColorTolerance.Minimum)
+        {
+            return numericColorTolerance.Minimum;
+        }
+
+        if (percent > numericColorTolerance.Maximum)
+        {
+            return numericColorTolerance.Maximum;
+        }
+
+        return percent;
     }
 
     private void RefreshListView()
@@ -164,6 +243,12 @@ public partial class ManageFoldersForm : Form
 
         ResultMaxResults = (int)numericMaxResults.Value;
         ResultMaxParallelism = (int)numericParallelism.Value;
+        ResultCacheLimitMb = (int)numericCacheLimit.Value;
+        ResultHashTolerance = (int)numericHashTolerance.Value;
+        ResultColorTolerance = (double)numericColorTolerance.Value / 100d;
+        ResultPrefetchEnabled = chkPrefetch.Checked;
+        ResultShowMetrics = chkShowMetrics.Checked;
+        ResultPrefilterEnabled = chkPrefilter.Checked;
 
         DialogResult = DialogResult.OK;
         Close();

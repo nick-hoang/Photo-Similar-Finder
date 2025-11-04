@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using PhotoSimilarFinder.WinForms.Features;
@@ -14,16 +15,21 @@ public sealed class HybridSimilaritySearchService : ISimilaritySearchService
 {
     private readonly FeatureCacheService _cacheService;
     private readonly ImageFeatureExtractor _featureExtractor;
+    private readonly DirectoryInventoryService _inventoryService;
 
     private static readonly string[] SupportedExtensions =
     {
         ".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff"
     };
 
-    public HybridSimilaritySearchService(FeatureCacheService cacheService, ImageFeatureExtractor featureExtractor)
+    public HybridSimilaritySearchService(
+        FeatureCacheService cacheService,
+        ImageFeatureExtractor featureExtractor,
+        DirectoryInventoryService inventoryService)
     {
         _cacheService = cacheService;
         _featureExtractor = featureExtractor;
+        _inventoryService = inventoryService;
     }
 
     public async IAsyncEnumerable<SimilarityResult> FindSimilarAsync(
@@ -51,16 +57,17 @@ public sealed class HybridSimilaritySearchService : ISimilaritySearchService
             yield break;
         }
 
-        await _cacheService.LoadAsync(cancellationToken).ConfigureAwait(false);
-
         var queryVector = await _featureExtractor.ExtractAsync(queryImagePath, cancellationToken).ConfigureAwait(false);
         if (queryVector == null)
         {
             yield break;
         }
 
-        var candidates = EnumerateImageFiles(folders).ToList();
-        var totalCount = candidates.Count;
+        var fileEntries = _inventoryService.GetFiles(folders, cancellationToken)
+            .Where(entry => IsSupportedImage(entry.Path))
+            .ToList();
+
+        var totalCount = fileEntries.Count;
 
         if (totalCount == 0)
         {
@@ -81,12 +88,19 @@ public sealed class HybridSimilaritySearchService : ISimilaritySearchService
             CancellationToken = cancellationToken
         };
 
-        await Parallel.ForEachAsync(candidates, parallelOptions, async (file, ct) =>
+        await Parallel.ForEachAsync(fileEntries, parallelOptions, async (entry, ct) =>
         {
-            var vector = await _cacheService.GetOrCreateAsync(file, _featureExtractor, ct).ConfigureAwait(false);
+            var vector = await _cacheService.GetOrCreateAsync(entry.Path, _featureExtractor, ct, entry).ConfigureAwait(false);
 
             if (vector != null)
             {
+                if (options.EnablePrefilter && !PassesPrefilter(queryVector, vector, options))
+                {
+                    Interlocked.Increment(ref processed);
+                    progress?.Report(new SearchProgress(processed, totalCount));
+                    return;
+                }
+
                 var score = ComputeSimilarity(queryVector, vector);
 
                 if (!options.MinimumScore.HasValue || score >= options.MinimumScore.Value)
@@ -94,7 +108,7 @@ public sealed class HybridSimilaritySearchService : ISimilaritySearchService
                     topBuffer.TryAdd(new ScoredResult
                     {
                         Score = score,
-                        FilePath = file,
+                        FilePath = entry.Path,
                         Vector = vector
                     });
                 }
@@ -103,8 +117,6 @@ public sealed class HybridSimilaritySearchService : ISimilaritySearchService
             var current = Interlocked.Increment(ref processed);
             progress?.Report(new SearchProgress(current, totalCount));
         }).ConfigureAwait(false);
-
-        await _cacheService.SaveAsync(cancellationToken).ConfigureAwait(false);
 
         foreach (var result in topBuffer
                      .DrainDescending()
@@ -122,34 +134,38 @@ public sealed class HybridSimilaritySearchService : ISimilaritySearchService
         }
     }
 
-    private static IEnumerable<string> EnumerateImageFiles(IEnumerable<string> folders)
-    {
-        foreach (var folder in folders)
-        {
-            IEnumerable<string> files;
-            try
-            {
-                files = Directory.EnumerateFiles(folder, "*.*", SearchOption.AllDirectories);
-            }
-            catch
-            {
-                continue;
-            }
-
-            foreach (var file in files)
-            {
-                if (IsSupportedImage(file))
-                {
-                    yield return file;
-                }
-            }
-        }
-    }
-
     private static bool IsSupportedImage(string filePath)
     {
         var extension = Path.GetExtension(filePath);
         return !string.IsNullOrWhiteSpace(extension) && SupportedExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static bool PassesPrefilter(ImageFeatureVector query, ImageFeatureVector candidate, SimilaritySearchOptions options)
+    {
+        if (!options.EnablePrefilter)
+        {
+            return true;
+        }
+
+        if (options.HashFilterTolerance > 0)
+        {
+            var distance = HammingDistance(query.PerceptualHash, candidate.PerceptualHash);
+            if (distance > options.HashFilterTolerance)
+            {
+                return false;
+            }
+        }
+
+        if (options.ColorFilterTolerance > 0)
+        {
+            var distance = Vector3.Distance(query.AverageColor, candidate.AverageColor);
+            if (distance > options.ColorFilterTolerance)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static double ComputeSimilarity(ImageFeatureVector query, ImageFeatureVector candidate)
@@ -157,7 +173,7 @@ public sealed class HybridSimilaritySearchService : ISimilaritySearchService
         var hamming = HammingDistance(query.PerceptualHash, candidate.PerceptualHash) / 64.0;
         var hashScore = 1.0 - hamming;
 
-        var colorScore = CosineSimilarity(query.Histogram, candidate.Histogram);
+        var colorScore = CosineSimilaritySimd(query.Histogram, candidate.Histogram);
 
         const double hashWeight = 0.6;
         const double colorWeight = 0.4;
@@ -166,17 +182,35 @@ public sealed class HybridSimilaritySearchService : ISimilaritySearchService
         return Math.Clamp(combined, 0, 1);
     }
 
-    private static double CosineSimilarity(float[] a, float[] b)
+    private static double CosineSimilaritySimd(float[] a, float[] b)
     {
         if (a.Length != b.Length || a.Length == 0)
         {
             return 0;
         }
 
-        double dot = 0;
-        double normA = 0;
-        double normB = 0;
-        for (var i = 0; i < a.Length; i++)
+        var length = a.Length;
+        var vectorSize = Vector<float>.Count;
+
+        var dotVector = Vector<float>.Zero;
+        var normAVector = Vector<float>.Zero;
+        var normBVector = Vector<float>.Zero;
+
+        var i = 0;
+        for (; i <= length - vectorSize; i += vectorSize)
+        {
+            var va = new Vector<float>(a, i);
+            var vb = new Vector<float>(b, i);
+            dotVector += va * vb;
+            normAVector += va * va;
+            normBVector += vb * vb;
+        }
+
+        var dot = Vector.Sum(dotVector);
+        var normA = Vector.Sum(normAVector);
+        var normB = Vector.Sum(normBVector);
+
+        for (; i < length; i++)
         {
             dot += a[i] * b[i];
             normA += a[i] * a[i];

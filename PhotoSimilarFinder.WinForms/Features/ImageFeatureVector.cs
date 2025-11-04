@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 
 namespace PhotoSimilarFinder.WinForms.Features;
 
@@ -11,6 +12,8 @@ public sealed class ImageFeatureVector
     public int Width { get; init; }
 
     public int Height { get; init; }
+
+    public Vector3 AverageColor { get; init; }
 
     public DateTime LastModifiedUtc { get; init; }
         = DateTime.MinValue;

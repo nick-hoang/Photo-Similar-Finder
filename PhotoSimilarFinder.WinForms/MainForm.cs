@@ -20,6 +20,9 @@ public partial class MainForm : Form
 
     private readonly BindingList<SimilarityResultViewModel> _results = new();
     private readonly ISettingsService _settingsService;
+    private readonly FeatureCacheService _featureCache;
+    private readonly FeatureIndexingService _indexingService;
+    private readonly DirectoryInventoryService _inventoryService;
     private readonly ISimilaritySearchService _similaritySearchService;
     private readonly ThumbnailCacheService _thumbnailCache;
 
@@ -28,14 +31,24 @@ public partial class MainForm : Form
     private Image? _queryImage;
     private Image? _previewImage;
     private CancellationTokenSource? _searchCts;
+    private CancellationTokenSource? _indexerCts;
+    private readonly Stopwatch _searchStopwatch = new();
     private bool _isSearching;
+    private int _lastProgressCount;
+    private int _lastProgressTotal;
 
     public MainForm(
         ISettingsService settingsService,
+        FeatureCacheService featureCache,
+        FeatureIndexingService indexingService,
+        DirectoryInventoryService inventoryService,
         ISimilaritySearchService similaritySearchService,
         ThumbnailCacheService thumbnailCache)
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
+        _featureCache = featureCache ?? throw new ArgumentNullException(nameof(featureCache));
+        _indexingService = indexingService ?? throw new ArgumentNullException(nameof(indexingService));
+        _inventoryService = inventoryService ?? throw new ArgumentNullException(nameof(inventoryService));
         _similaritySearchService = similaritySearchService ?? throw new ArgumentNullException(nameof(similaritySearchService));
         _thumbnailCache = thumbnailCache ?? throw new ArgumentNullException(nameof(thumbnailCache));
 
@@ -50,6 +63,8 @@ public partial class MainForm : Form
     {
         await LoadSettingsAsync();
         UpdateFolderSummary();
+        ApplySettingsToServices();
+        StartPrefetchIndexing();
     }
 
     private async Task LoadSettingsAsync()
@@ -82,6 +97,105 @@ public partial class MainForm : Form
         }
     }
 
+    private void ApplySettingsToServices()
+    {
+        _featureCache.UpdateOptions(new FeatureCacheOptions
+        {
+            CacheSizeLimitMb = _settings.CacheSizeLimitMb,
+            MaxInMemoryEntries = _settings.MaxInMemoryFeatures
+        });
+
+        metricsLabel.Visible = _settings.ShowPerformanceMetrics;
+        if (!metricsLabel.Visible)
+        {
+            metricsLabel.Text = string.Empty;
+        }
+    }
+
+    private void StartPrefetchIndexing()
+    {
+        StopPrefetchIndexing();
+
+        if (!_settings.EnablePrefetchIndexing)
+        {
+            return;
+        }
+
+        var folders = _settings.GetEnabledFolders().Where(Directory.Exists).ToList();
+        if (folders.Count == 0)
+        {
+            return;
+        }
+
+        _indexerCts = new CancellationTokenSource();
+        var token = _indexerCts.Token;
+        var progress = new Progress<IndexerProgress>(OnIndexerProgress);
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                OnIndexerStatus("Indexing features...");
+                await _indexingService.IndexAsync(folders, token, progress).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // ignore
+            }
+            finally
+            {
+                if (!token.IsCancellationRequested && !_isSearching)
+                {
+                    OnIndexerStatus("Ready");
+                }
+            }
+        }, token);
+    }
+
+    private void StopPrefetchIndexing()
+    {
+        if (_indexerCts == null)
+        {
+            return;
+        }
+
+        _indexerCts.Cancel();
+        _indexerCts.Dispose();
+        _indexerCts = null;
+    }
+
+    private void OnIndexerProgress(IndexerProgress progress)
+    {
+        if (_isSearching || !_settings.EnablePrefetchIndexing)
+        {
+            return;
+        }
+
+        if (InvokeRequired)
+        {
+            BeginInvoke(new Action(() => OnIndexerProgress(progress)));
+            return;
+        }
+
+        UpdateStatus($"Indexing features... {progress.Processed}/{progress.Total}");
+    }
+
+    private void OnIndexerStatus(string message)
+    {
+        if (_isSearching)
+        {
+            return;
+        }
+
+        if (InvokeRequired)
+        {
+            BeginInvoke(new Action(() => OnIndexerStatus(message)));
+            return;
+        }
+
+        UpdateStatus(message);
+    }
+
     private async void BtnBrowse_Click(object? sender, EventArgs e)
     {
         using var dialog = new OpenFileDialog
@@ -108,7 +222,16 @@ public partial class MainForm : Form
 
     private async Task ShowManageFoldersDialog(bool initialLaunch = false)
     {
-        using var dialog = new ManageFoldersForm(_settings.SourceFolders, _settings.MaxResults, _settings.MaxParallelism);
+        using var dialog = new ManageFoldersForm(
+            _settings.SourceFolders,
+            _settings.MaxResults,
+            _settings.MaxParallelism,
+            _settings.EnablePrefetchIndexing,
+            _settings.CacheSizeLimitMb,
+            _settings.HashFilterTolerance,
+            _settings.ColorFilterTolerance,
+            _settings.ShowPerformanceMetrics,
+            _settings.EnablePrefilter);
         var result = dialog.ShowDialog(this);
 
         if (result == DialogResult.OK)
@@ -116,8 +239,16 @@ public partial class MainForm : Form
             _settings.SourceFolders = dialog.ResultFolders.ToList();
             _settings.MaxResults = dialog.ResultMaxResults;
             _settings.MaxParallelism = dialog.ResultMaxParallelism;
+            _settings.CacheSizeLimitMb = dialog.ResultCacheLimitMb;
+            _settings.HashFilterTolerance = dialog.ResultHashTolerance;
+            _settings.ColorFilterTolerance = dialog.ResultColorTolerance;
+            _settings.EnablePrefetchIndexing = dialog.ResultPrefetchEnabled;
+            _settings.ShowPerformanceMetrics = dialog.ResultShowMetrics;
+            _settings.EnablePrefilter = dialog.ResultPrefilterEnabled;
             await SaveSettingsAsync().ConfigureAwait(false);
             UpdateFolderSummary();
+            ApplySettingsToServices();
+            StartPrefetchIndexing();
         }
         else if (initialLaunch && !_settings.SourceFolders.Any())
         {
@@ -156,6 +287,11 @@ public partial class MainForm : Form
             return;
         }
 
+        StopPrefetchIndexing();
+        _featureCache.ResetMetrics();
+        _searchStopwatch.Restart();
+        metricsLabel.Text = string.Empty;
+
         _isSearching = true;
         ToggleSearchUi(true);
         ClearResults();
@@ -165,7 +301,10 @@ public partial class MainForm : Form
         var options = new SimilaritySearchOptions
         {
             MaxResults = Math.Max(1, _settings.MaxResults),
-            MaxDegreeOfParallelism = _settings.MaxParallelism
+            MaxDegreeOfParallelism = _settings.MaxParallelism,
+            EnablePrefilter = _settings.EnablePrefilter,
+            HashFilterTolerance = _settings.HashFilterTolerance,
+            ColorFilterTolerance = _settings.ColorFilterTolerance
         };
         var progress = new Progress<SearchProgress>(UpdateProgress);
 
@@ -194,12 +333,19 @@ public partial class MainForm : Form
         }
         finally
         {
+            _searchStopwatch.Stop();
             _searchCts?.Dispose();
             _searchCts = null;
             _isSearching = false;
             ToggleSearchUi(false);
             progressBar.Visible = false;
             progressBar.Style = ProgressBarStyle.Marquee;
+            if (_settings.ShowPerformanceMetrics)
+            {
+                var metrics = _featureCache.GetMetrics();
+                metricsLabel.Text = FormatMetrics(metrics, _searchStopwatch.Elapsed.TotalSeconds, _lastProgressCount, _lastProgressTotal);
+            }
+            StartPrefetchIndexing();
         }
     }
 
@@ -315,6 +461,16 @@ public partial class MainForm : Form
         else
         {
             progressBar.Style = ProgressBarStyle.Marquee;
+        }
+
+        _lastProgressCount = progress.ProcessedCount;
+        _lastProgressTotal = progress.TotalCount;
+
+        if (_settings.ShowPerformanceMetrics)
+        {
+            var elapsed = Math.Max(_searchStopwatch.Elapsed.TotalSeconds, 0.001);
+            var metrics = _featureCache.GetMetrics();
+            metricsLabel.Text = FormatMetrics(metrics, elapsed, progress.ProcessedCount, progress.TotalCount);
         }
     }
 
@@ -482,7 +638,7 @@ public partial class MainForm : Form
         var total = _settings.SourceFolders.Count;
         lblFoldersInfo.Text = total == 0
             ? "No folders configured"
-            : $"Source folders: {enabled} enabled out of {total} (Max results: {_settings.MaxResults}, Parallel workers: {(_settings.MaxParallelism <= 0 ? "Auto" : _settings.MaxParallelism)})";
+            : $"Source folders: {enabled}/{total} · Max results {_settings.MaxResults} · Workers {(_settings.MaxParallelism <= 0 ? "Auto" : _settings.MaxParallelism)} · Cache {_settings.CacheSizeLimitMb} MB · Prefetch {(_settings.EnablePrefetchIndexing ? "On" : "Off")}";
     }
 
     private static string FormatBytes(long bytes)
@@ -497,6 +653,19 @@ public partial class MainForm : Form
         }
 
         return $"{value:0.##} {suffixes[index]}";
+    }
+
+    private string FormatMetrics(FeatureCacheMetrics metrics, double elapsedSeconds, int processed, int total)
+    {
+        if (!_settings.ShowPerformanceMetrics)
+        {
+            return string.Empty;
+        }
+
+        var safeElapsed = Math.Max(elapsedSeconds, 0.001);
+        var perSecond = processed > 0 ? processed / safeElapsed : 0.0;
+        var totalDisplay = total > 0 ? total.ToString() : "?";
+        return $"Processed {processed}/{totalDisplay} · {perSecond:F1}/s · Cache hit {metrics.HitRate:P0}";
     }
 
     private void TryShellExecute(string path, string? arguments = null)
@@ -518,6 +687,8 @@ public partial class MainForm : Form
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         CancelSearch();
+        StopPrefetchIndexing();
+        _searchStopwatch.Stop();
         gridResults.DataSource = null;
         resultsBindingSource.DataSource = null;
         base.OnFormClosing(e);
@@ -526,6 +697,7 @@ public partial class MainForm : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         CancelSearch();
+        StopPrefetchIndexing();
         base.OnFormClosed(e);
         _thumbnailCache.Clear();
         _queryImage?.Dispose();

@@ -16,8 +16,10 @@ static class Program
         var settingsService = new SettingsService();
         var featureCache = new FeatureCacheService();
         var featureExtractor = new ImageFeatureExtractor();
-        var similarityService = new HybridSimilaritySearchService(featureCache, featureExtractor);
+        var directoryInventory = new DirectoryInventoryService();
+        var similarityService = new HybridSimilaritySearchService(featureCache, featureExtractor, directoryInventory);
+        var indexingService = new FeatureIndexingService(featureCache, featureExtractor, directoryInventory);
 
-        Application.Run(new MainForm(settingsService, similarityService, thumbnailCache));
+        Application.Run(new MainForm(settingsService, featureCache, indexingService, directoryInventory, similarityService, thumbnailCache));
     }
 }

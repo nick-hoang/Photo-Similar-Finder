@@ -54,6 +54,7 @@ partial class MainForm
         statusStrip = new System.Windows.Forms.StatusStrip();
         statusLabel = new System.Windows.Forms.ToolStripStatusLabel();
         resultsCountLabel = new System.Windows.Forms.ToolStripStatusLabel();
+        metricsLabel = new System.Windows.Forms.ToolStripStatusLabel();
         progressBar = new System.Windows.Forms.ToolStripProgressBar();
         ((System.ComponentModel.ISupportInitialize)resultsBindingSource).BeginInit();
         topPanel.SuspendLayout();
@@ -336,7 +337,7 @@ partial class MainForm
         // 
         // statusStrip
         // 
-        statusStrip.Items.AddRange(new System.Windows.Forms.ToolStripItem[] { statusLabel, resultsCountLabel, progressBar });
+        statusStrip.Items.AddRange(new System.Windows.Forms.ToolStripItem[] { statusLabel, resultsCountLabel, metricsLabel, progressBar });
         statusStrip.Location = new System.Drawing.Point(0, 821);
         statusStrip.Name = "statusStrip";
         statusStrip.Padding = new System.Windows.Forms.Padding(1, 0, 16, 0);
@@ -357,6 +358,12 @@ partial class MainForm
         resultsCountLabel.Name = "resultsCountLabel";
         resultsCountLabel.Size = new System.Drawing.Size(79, 17);
         resultsCountLabel.Text = "Results: 0";
+        // 
+        // metricsLabel
+        // 
+        metricsLabel.Margin = new System.Windows.Forms.Padding(40, 3, 0, 2);
+        metricsLabel.Name = "metricsLabel";
+        metricsLabel.Size = new System.Drawing.Size(0, 17);
         // 
         // progressBar
         // 
@@ -422,6 +429,7 @@ partial class MainForm
     private System.Windows.Forms.StatusStrip statusStrip;
     private System.Windows.Forms.ToolStripStatusLabel statusLabel;
     private System.Windows.Forms.ToolStripStatusLabel resultsCountLabel;
+    private System.Windows.Forms.ToolStripStatusLabel metricsLabel;
     private System.Windows.Forms.ToolStripProgressBar progressBar;
     private System.Windows.Forms.DataGridViewImageColumn colThumbnail;
     private System.Windows.Forms.DataGridViewTextBoxColumn colFileName;

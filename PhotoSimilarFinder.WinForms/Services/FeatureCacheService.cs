@@ -1,93 +1,83 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
-using System.Text.Json;
+using System.Linq;
+using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
+using LiteDB;
 using PhotoSimilarFinder.WinForms.Features;
 
 namespace PhotoSimilarFinder.WinForms.Services;
 
-public sealed class FeatureCacheService
+public sealed class FeatureCacheService : IDisposable
 {
-    private readonly ConcurrentDictionary<string, CacheEntry> _cache = new(StringComparer.OrdinalIgnoreCase);
-    private readonly string _cachePath;
-    private readonly SemaphoreSlim _saveLock = new(1, 1);
-    private bool _isLoaded;
+    private const int EstimatedEntrySizeBytes = 1024;
+
+    private readonly string _databasePath;
+    private readonly object _databaseLock = new();
+    private readonly object _memoryLock = new();
+    private readonly Dictionary<string, CacheEntry> _memoryCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly LinkedList<string> _lru = new();
+
+    private LiteDatabase? _database;
+    private ILiteCollection<FeatureDocument>? _collection;
+    private FeatureCacheOptions _options = FeatureCacheOptions.Default;
+    private long _cacheHits;
+    private long _cacheMisses;
 
     public FeatureCacheService()
     {
         var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhotoSimilarFinder", "cache");
         Directory.CreateDirectory(root);
-        _cachePath = Path.Combine(root, "features.json");
+        _databasePath = Path.Combine(root, "features.db");
     }
 
-    public async Task LoadAsync(CancellationToken cancellationToken = default)
+    private ILiteCollection<FeatureDocument> Collection
     {
-        if (_isLoaded)
+        get
         {
-            return;
-        }
-
-        if (!File.Exists(_cachePath))
-        {
-            _isLoaded = true;
-            return;
-        }
-
-        try
-        {
-            await using var stream = new FileStream(_cachePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            var document = await JsonSerializer.DeserializeAsync<CacheFile>(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
-            if (document?.Entries == null)
+            lock (_databaseLock)
             {
-                return;
-            }
-
-            foreach (var entry in document.Entries)
-            {
-                if (entry.Path == null || entry.Histogram == null)
+                if (_database == null)
                 {
-                    continue;
+                    _database = new LiteDatabase(_databasePath);
+                    _collection = _database.GetCollection<FeatureDocument>("features");
+                    _collection.EnsureIndex(static x => x.Path, unique: true);
                 }
 
-                _cache[entry.Path] = new CacheEntry
-                {
-                    Vector = new ImageFeatureVector
-                    {
-                        PerceptualHash = entry.PerceptualHash,
-                        Histogram = entry.Histogram,
-                        Width = entry.Width,
-                        Height = entry.Height,
-                        LastModifiedUtc = entry.LastModifiedUtc,
-                        FileSizeBytes = entry.FileSizeBytes
-                    },
-                    LastAccessUtc = DateTime.UtcNow
-                };
+                return _collection!;
             }
         }
-        catch
-        {
-            // Ignore corrupted cache.
-        }
-        finally
-        {
-            _isLoaded = true;
-        }
+    }
+
+    public void UpdateOptions(FeatureCacheOptions options)
+    {
+        _options = options;
+        EnforceCapacity();
+    }
+
+    public FeatureCacheMetrics GetMetrics()
+        => new(Interlocked.Read(ref _cacheHits), Interlocked.Read(ref _cacheMisses));
+
+    public void ResetMetrics()
+    {
+        Interlocked.Exchange(ref _cacheHits, 0);
+        Interlocked.Exchange(ref _cacheMisses, 0);
     }
 
     public async Task<ImageFeatureVector?> GetOrCreateAsync(
         string filePath,
         ImageFeatureExtractor extractor,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        FileEntry? metadata = null)
     {
-        var lastWrite = File.GetLastWriteTimeUtc(filePath);
+        var lastWrite = metadata?.LastModifiedUtc ?? File.GetLastWriteTimeUtc(filePath);
 
-        if (_cache.TryGetValue(filePath, out var entry) && entry.Vector.LastModifiedUtc == lastWrite)
+        var cached = await TryGetAsync(filePath, cancellationToken, metadata).ConfigureAwait(false);
+        if (cached != null && cached.LastModifiedUtc == lastWrite)
         {
-            entry.LastAccessUtc = DateTime.UtcNow;
-            return entry.Vector;
+            return cached;
         }
 
         var vector = await extractor.ExtractAsync(filePath, cancellationToken).ConfigureAwait(false);
@@ -96,58 +86,215 @@ public sealed class FeatureCacheService
             return null;
         }
 
-        _cache[filePath] = new CacheEntry { Vector = vector, LastAccessUtc = DateTime.UtcNow };
+        await StoreAsync(filePath, vector, cancellationToken, metadata).ConfigureAwait(false);
         return vector;
     }
 
-    public async Task SaveAsync(CancellationToken cancellationToken = default)
+    public async Task<ImageFeatureVector?> TryGetAsync(
+        string filePath,
+        CancellationToken cancellationToken = default,
+        FileEntry? metadata = null)
     {
-        await _saveLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        if (TryGetFromMemory(filePath, out var vector))
         {
-            var entries = new List<CacheRecord>(_cache.Count);
-            foreach (var pair in _cache)
+            if (metadata == null || vector!.LastModifiedUtc == metadata.LastModifiedUtc)
             {
-                entries.Add(new CacheRecord
-                {
-                    Path = pair.Key,
-                    PerceptualHash = pair.Value.Vector.PerceptualHash,
-                    Histogram = pair.Value.Vector.Histogram,
-                    Width = pair.Value.Vector.Width,
-                    Height = pair.Value.Vector.Height,
-                    LastModifiedUtc = pair.Value.Vector.LastModifiedUtc,
-                    FileSizeBytes = pair.Value.Vector.FileSizeBytes
-                });
+                Interlocked.Increment(ref _cacheHits);
+                return vector;
             }
 
-            var doc = new CacheFile { Entries = entries };
-            await using var stream = new FileStream(_cachePath, FileMode.Create, FileAccess.Write, FileShare.None);
-            await JsonSerializer.SerializeAsync(stream, doc, new JsonSerializerOptions
-            {
-                WriteIndented = false
-            }, cancellationToken).ConfigureAwait(false);
+            RemoveFromMemory(filePath);
         }
-        finally
+
+        var doc = await Task.Run(() => Collection.FindById(filePath), cancellationToken).ConfigureAwait(false);
+        if (doc == null)
         {
-            _saveLock.Release();
+            Interlocked.Increment(ref _cacheMisses);
+            return null;
+        }
+
+        vector = Map(doc);
+        AddToMemory(filePath, vector);
+
+        if (metadata != null && vector.LastModifiedUtc != metadata.LastModifiedUtc)
+        {
+            Interlocked.Increment(ref _cacheMisses);
+            RemoveFromMemory(filePath);
+            return null;
+        }
+
+        Interlocked.Increment(ref _cacheHits);
+        return vector;
+    }
+
+    public async Task StoreAsync(
+        string filePath,
+        ImageFeatureVector vector,
+        CancellationToken cancellationToken = default,
+        FileEntry? metadata = null)
+    {
+        AddToMemory(filePath, vector);
+
+        var doc = new FeatureDocument
+        {
+            Path = filePath,
+            PerceptualHash = vector.PerceptualHash,
+            Histogram = vector.Histogram,
+            Width = vector.Width,
+            Height = vector.Height,
+            AverageColor = new[] { vector.AverageColor.X, vector.AverageColor.Y, vector.AverageColor.Z },
+            LastModifiedUtc = metadata?.LastModifiedUtc ?? vector.LastModifiedUtc,
+            FileSizeBytes = metadata?.FileSizeBytes ?? vector.FileSizeBytes
+        };
+
+        await Task.Run(() => Collection.Upsert(doc), cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task PrefetchAsync(
+        IEnumerable<FileEntry> files,
+        ImageFeatureExtractor extractor,
+        CancellationToken cancellationToken = default,
+        IProgress<IndexerProgress>? progress = null)
+    {
+        var list = files as ICollection<FileEntry> ?? files.ToList();
+        var total = list.Count;
+        if (total == 0)
+        {
+            return;
+        }
+
+        var processed = 0;
+        foreach (var file in list)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var existing = await TryGetAsync(file.Path, cancellationToken, file).ConfigureAwait(false);
+            if (existing == null)
+            {
+                var vector = await extractor.ExtractAsync(file.Path, cancellationToken).ConfigureAwait(false);
+                if (vector != null)
+                {
+                    await StoreAsync(file.Path, vector, cancellationToken, file).ConfigureAwait(false);
+                }
+            }
+
+            processed++;
+            progress?.Report(new IndexerProgress(processed, total));
         }
     }
 
-    private sealed record CacheEntry
+    private bool TryGetFromMemory(string key, out ImageFeatureVector? vector)
     {
-        public required ImageFeatureVector Vector { get; init; }
+        lock (_memoryLock)
+        {
+            if (_memoryCache.TryGetValue(key, out var entry))
+            {
+                _lru.Remove(entry.Node);
+                _lru.AddFirst(entry.Node);
+                vector = entry.Vector;
+                entry.LastAccessUtc = DateTime.UtcNow;
+                return true;
+            }
+        }
+
+        vector = null;
+        return false;
+    }
+
+    private void AddToMemory(string key, ImageFeatureVector vector)
+    {
+        lock (_memoryLock)
+        {
+            if (_memoryCache.TryGetValue(key, out var existing))
+            {
+                existing.Vector = vector;
+                existing.LastAccessUtc = DateTime.UtcNow;
+                _lru.Remove(existing.Node);
+                _lru.AddFirst(existing.Node);
+                return;
+            }
+
+            var node = new LinkedListNode<string>(key);
+            _lru.AddFirst(node);
+            _memoryCache[key] = new CacheEntry
+            {
+                Vector = vector,
+                Node = node,
+                LastAccessUtc = DateTime.UtcNow
+            };
+
+            EnforceCapacity();
+        }
+    }
+
+    private void RemoveFromMemory(string key)
+    {
+        lock (_memoryLock)
+        {
+            if (_memoryCache.Remove(key, out var entry))
+            {
+                _lru.Remove(entry.Node);
+            }
+        }
+    }
+
+    private void EnforceCapacity()
+    {
+        lock (_memoryLock)
+        {
+            var maxEntries = Math.Max(16, _options.MaxInMemoryEntries > 0
+                ? _options.MaxInMemoryEntries
+                : (_options.CacheSizeLimitMb * 1024 * 1024) / EstimatedEntrySizeBytes);
+
+            while (_memoryCache.Count > maxEntries && _lru.Count > 0)
+            {
+                var lastNode = _lru.Last!;
+                _lru.RemoveLast();
+                _memoryCache.Remove(lastNode.Value);
+            }
+        }
+    }
+
+    private static ImageFeatureVector Map(FeatureDocument doc)
+    {
+        var avg = doc.AverageColor?.Length == 3
+            ? new Vector3(doc.AverageColor[0], doc.AverageColor[1], doc.AverageColor[2])
+            : Vector3.Zero;
+
+        return new ImageFeatureVector
+        {
+            PerceptualHash = doc.PerceptualHash,
+            Histogram = doc.Histogram ?? Array.Empty<float>(),
+            Width = doc.Width,
+            Height = doc.Height,
+            AverageColor = avg,
+            LastModifiedUtc = doc.LastModifiedUtc,
+            FileSizeBytes = doc.FileSizeBytes
+        };
+    }
+
+    public void Dispose()
+    {
+        lock (_databaseLock)
+        {
+            _database?.Dispose();
+            _database = null;
+            _collection = null;
+        }
+    }
+
+    private sealed class CacheEntry
+    {
+        public required ImageFeatureVector Vector { get; set; }
+
+        public required LinkedListNode<string> Node { get; init; }
 
         public DateTime LastAccessUtc { get; set; }
     }
 
-    private sealed class CacheFile
+    private sealed class FeatureDocument
     {
-        public List<CacheRecord>? Entries { get; set; }
-    }
-
-    private sealed class CacheRecord
-    {
-        public string? Path { get; set; }
+        public string Path { get; set; } = string.Empty;
 
         public ulong PerceptualHash { get; set; }
 
@@ -157,9 +304,30 @@ public sealed class FeatureCacheService
 
         public int Height { get; set; }
 
+        public float[]? AverageColor { get; set; }
+
         public DateTime LastModifiedUtc { get; set; }
 
         public long FileSizeBytes { get; set; }
     }
+}
+
+public sealed record FeatureCacheOptions
+{
+    public static FeatureCacheOptions Default { get; } = new FeatureCacheOptions();
+
+    public int CacheSizeLimitMb { get; init; } = 256;
+
+    public int MaxInMemoryEntries { get; init; } = 0;
+}
+
+public readonly record struct FeatureCacheMetrics(long Hits, long Misses)
+{
+    public double HitRate => Hits + Misses == 0 ? 1.0 : (double)Hits / (Hits + Misses);
+}
+
+public readonly record struct IndexerProgress(int Processed, int Total)
+{
+    public double Percentage => Total == 0 ? 0 : (double)Processed / Total;
 }
 

@@ -36,6 +36,15 @@ partial class ManageFoldersForm
         numericMaxResults = new System.Windows.Forms.NumericUpDown();
         lblParallelism = new System.Windows.Forms.Label();
         numericParallelism = new System.Windows.Forms.NumericUpDown();
+        lblCacheLimit = new System.Windows.Forms.Label();
+        numericCacheLimit = new System.Windows.Forms.NumericUpDown();
+        lblHashTolerance = new System.Windows.Forms.Label();
+        numericHashTolerance = new System.Windows.Forms.NumericUpDown();
+        lblColorTolerance = new System.Windows.Forms.Label();
+        numericColorTolerance = new System.Windows.Forms.NumericUpDown();
+        chkPrefetch = new System.Windows.Forms.CheckBox();
+        chkPrefilter = new System.Windows.Forms.CheckBox();
+        chkShowMetrics = new System.Windows.Forms.CheckBox();
         confirmPanel = new System.Windows.Forms.FlowLayoutPanel();
         btnOk = new System.Windows.Forms.Button();
         btnCancel = new System.Windows.Forms.Button();
@@ -44,6 +53,9 @@ partial class ManageFoldersForm
         settingsPanel.SuspendLayout();
         ((System.ComponentModel.ISupportInitialize)numericMaxResults).BeginInit();
         ((System.ComponentModel.ISupportInitialize)numericParallelism).BeginInit();
+        ((System.ComponentModel.ISupportInitialize)numericCacheLimit).BeginInit();
+        ((System.ComponentModel.ISupportInitialize)numericHashTolerance).BeginInit();
+        ((System.ComponentModel.ISupportInitialize)numericColorTolerance).BeginInit();
         confirmPanel.SuspendLayout();
         SuspendLayout();
         // 
@@ -81,10 +93,10 @@ partial class ManageFoldersForm
         bottomPanel.Controls.Add(settingsPanel);
         bottomPanel.Controls.Add(actionButtonsPanel);
         bottomPanel.Dock = System.Windows.Forms.DockStyle.Bottom;
-        bottomPanel.Location = new System.Drawing.Point(0, 361);
+        bottomPanel.Location = new System.Drawing.Point(0, 381);
         bottomPanel.Name = "bottomPanel";
         bottomPanel.Padding = new System.Windows.Forms.Padding(12);
-        bottomPanel.Size = new System.Drawing.Size(784, 80);
+        bottomPanel.Size = new System.Drawing.Size(1024, 80);
         bottomPanel.TabIndex = 1;
         // 
         // actionButtonsPanel
@@ -157,11 +169,21 @@ partial class ManageFoldersForm
         settingsPanel.Controls.Add(numericMaxResults);
         settingsPanel.Controls.Add(lblParallelism);
         settingsPanel.Controls.Add(numericParallelism);
-        settingsPanel.Location = new System.Drawing.Point(440, 15);
+        settingsPanel.Controls.Add(lblCacheLimit);
+        settingsPanel.Controls.Add(numericCacheLimit);
+        settingsPanel.Controls.Add(lblHashTolerance);
+        settingsPanel.Controls.Add(numericHashTolerance);
+        settingsPanel.Controls.Add(lblColorTolerance);
+        settingsPanel.Controls.Add(numericColorTolerance);
+        settingsPanel.Controls.Add(chkPrefetch);
+        settingsPanel.Controls.Add(chkPrefilter);
+        settingsPanel.Controls.Add(chkShowMetrics);
+        settingsPanel.Location = new System.Drawing.Point(430, 15);
+        settingsPanel.MaximumSize = new System.Drawing.Size(560, 0);
         settingsPanel.Name = "settingsPanel";
-        settingsPanel.Size = new System.Drawing.Size(372, 50);
+        settingsPanel.Size = new System.Drawing.Size(560, 74);
         settingsPanel.TabIndex = 1;
-        settingsPanel.WrapContents = false;
+        settingsPanel.WrapContents = true;
         // 
         // lblMaxResults
         // 
@@ -204,6 +226,109 @@ partial class ManageFoldersForm
         numericParallelism.Size = new System.Drawing.Size(73, 23);
         numericParallelism.TabIndex = 3;
         // 
+        // lblCacheLimit
+        // 
+        lblCacheLimit.Anchor = System.Windows.Forms.AnchorStyles.Left;
+        lblCacheLimit.AutoSize = true;
+        lblCacheLimit.Location = new System.Drawing.Point(372, 17);
+        lblCacheLimit.Margin = new System.Windows.Forms.Padding(0, 0, 0, 0);
+        lblCacheLimit.Name = "lblCacheLimit";
+        lblCacheLimit.Size = new System.Drawing.Size(97, 15);
+        lblCacheLimit.TabIndex = 4;
+        lblCacheLimit.Text = "Cache limit (MB):";
+        // 
+        // numericCacheLimit
+        // 
+        numericCacheLimit.Anchor = System.Windows.Forms.AnchorStyles.Left;
+        numericCacheLimit.Increment = new decimal(new int[] { 64, 0, 0, 0 });
+        numericCacheLimit.Location = new System.Drawing.Point(469, 15);
+        numericCacheLimit.Maximum = new decimal(new int[] { 2048, 0, 0, 0 });
+        numericCacheLimit.Minimum = new decimal(new int[] { 64, 0, 0, 0 });
+        numericCacheLimit.Name = "numericCacheLimit";
+        numericCacheLimit.Size = new System.Drawing.Size(72, 23);
+        numericCacheLimit.TabIndex = 5;
+        numericCacheLimit.Value = new decimal(new int[] { 256, 0, 0, 0 });
+        // 
+        // lblHashTolerance
+        // 
+        lblHashTolerance.Anchor = System.Windows.Forms.AnchorStyles.Left;
+        lblHashTolerance.AutoSize = true;
+        lblHashTolerance.Location = new System.Drawing.Point(544, 17);
+        lblHashTolerance.Margin = new System.Windows.Forms.Padding(0, 0, 0, 0);
+        lblHashTolerance.Name = "lblHashTolerance";
+        lblHashTolerance.Size = new System.Drawing.Size(97, 15);
+        lblHashTolerance.TabIndex = 6;
+        lblHashTolerance.Text = "Hash tolerance:";
+        // 
+        // numericHashTolerance
+        // 
+        numericHashTolerance.Anchor = System.Windows.Forms.AnchorStyles.Left;
+        numericHashTolerance.Location = new System.Drawing.Point(641, 15);
+        numericHashTolerance.Maximum = new decimal(new int[] { 64, 0, 0, 0 });
+        numericHashTolerance.Name = "numericHashTolerance";
+        numericHashTolerance.Size = new System.Drawing.Size(60, 23);
+        numericHashTolerance.TabIndex = 7;
+        numericHashTolerance.Value = new decimal(new int[] { 12, 0, 0, 0 });
+        // 
+        // lblColorTolerance
+        // 
+        lblColorTolerance.Anchor = System.Windows.Forms.AnchorStyles.Left;
+        lblColorTolerance.AutoSize = true;
+        lblColorTolerance.Location = new System.Drawing.Point(704, 17);
+        lblColorTolerance.Margin = new System.Windows.Forms.Padding(0, 0, 0, 0);
+        lblColorTolerance.Name = "lblColorTolerance";
+        lblColorTolerance.Size = new System.Drawing.Size(88, 15);
+        lblColorTolerance.TabIndex = 8;
+        lblColorTolerance.Text = "Colour tol. %:";
+        // 
+        // numericColorTolerance
+        // 
+        numericColorTolerance.Anchor = System.Windows.Forms.AnchorStyles.Left;
+        numericColorTolerance.DecimalPlaces = 1;
+        numericColorTolerance.Increment = new decimal(new int[] { 5, 0, 0, 65536 });
+        numericColorTolerance.Location = new System.Drawing.Point(792, 15);
+        numericColorTolerance.Maximum = new decimal(new int[] { 100, 0, 0, 0 });
+        numericColorTolerance.Name = "numericColorTolerance";
+        numericColorTolerance.Size = new System.Drawing.Size(68, 23);
+        numericColorTolerance.TabIndex = 9;
+        numericColorTolerance.Value = new decimal(new int[] { 25, 0, 0, 65536 });
+        // 
+        // chkPrefetch
+        // 
+        chkPrefetch.Anchor = System.Windows.Forms.AnchorStyles.Left;
+        chkPrefetch.AutoSize = true;
+        chkPrefetch.Location = new System.Drawing.Point(863, 17);
+        chkPrefetch.Margin = new System.Windows.Forms.Padding(3, 3, 3, 0);
+        chkPrefetch.Name = "chkPrefetch";
+        chkPrefetch.Size = new System.Drawing.Size(112, 19);
+        chkPrefetch.TabIndex = 10;
+        chkPrefetch.Text = "Prefetch index";
+        chkPrefetch.UseVisualStyleBackColor = true;
+        // 
+        // chkPrefilter
+        // 
+        chkPrefilter.Anchor = System.Windows.Forms.AnchorStyles.Left;
+        chkPrefilter.AutoSize = true;
+        chkPrefilter.Location = new System.Drawing.Point(981, 17);
+        chkPrefilter.Margin = new System.Windows.Forms.Padding(3, 3, 3, 0);
+        chkPrefilter.Name = "chkPrefilter";
+        chkPrefilter.Size = new System.Drawing.Size(98, 19);
+        chkPrefilter.TabIndex = 11;
+        chkPrefilter.Text = "Enable filter";
+        chkPrefilter.UseVisualStyleBackColor = true;
+        // 
+        // chkShowMetrics
+        // 
+        chkShowMetrics.Anchor = System.Windows.Forms.AnchorStyles.Left;
+        chkShowMetrics.AutoSize = true;
+        chkShowMetrics.Location = new System.Drawing.Point(1085, 17);
+        chkShowMetrics.Margin = new System.Windows.Forms.Padding(3, 3, 3, 0);
+        chkShowMetrics.Name = "chkShowMetrics";
+        chkShowMetrics.Size = new System.Drawing.Size(136, 19);
+        chkShowMetrics.TabIndex = 12;
+        chkShowMetrics.Text = "Show perf. metrics";
+        chkShowMetrics.UseVisualStyleBackColor = true;
+        // 
         // confirmPanel
         // 
         confirmPanel.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
@@ -211,7 +336,7 @@ partial class ManageFoldersForm
         confirmPanel.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
         confirmPanel.Controls.Add(btnOk);
         confirmPanel.Controls.Add(btnCancel);
-        confirmPanel.Location = new System.Drawing.Point(628, 15);
+        confirmPanel.Location = new System.Drawing.Point(815, 15);
         confirmPanel.Name = "confirmPanel";
         confirmPanel.Size = new System.Drawing.Size(141, 50);
         confirmPanel.TabIndex = 2;
@@ -246,7 +371,7 @@ partial class ManageFoldersForm
         AutoScaleDimensions = new System.Drawing.SizeF(7F, 15F);
         AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
         CancelButton = btnCancel;
-        ClientSize = new System.Drawing.Size(784, 441);
+        ClientSize = new System.Drawing.Size(1024, 461);
         Controls.Add(listViewFolders);
         Controls.Add(bottomPanel);
         FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog;
@@ -263,6 +388,9 @@ partial class ManageFoldersForm
         settingsPanel.PerformLayout();
         ((System.ComponentModel.ISupportInitialize)numericMaxResults).EndInit();
         ((System.ComponentModel.ISupportInitialize)numericParallelism).EndInit();
+        ((System.ComponentModel.ISupportInitialize)numericCacheLimit).EndInit();
+        ((System.ComponentModel.ISupportInitialize)numericHashTolerance).EndInit();
+        ((System.ComponentModel.ISupportInitialize)numericColorTolerance).EndInit();
         confirmPanel.ResumeLayout(false);
         confirmPanel.PerformLayout();
         ResumeLayout(false);
@@ -284,6 +412,15 @@ partial class ManageFoldersForm
     private System.Windows.Forms.NumericUpDown numericMaxResults;
     private System.Windows.Forms.Label lblParallelism;
     private System.Windows.Forms.NumericUpDown numericParallelism;
+    private System.Windows.Forms.Label lblCacheLimit;
+    private System.Windows.Forms.NumericUpDown numericCacheLimit;
+    private System.Windows.Forms.Label lblHashTolerance;
+    private System.Windows.Forms.NumericUpDown numericHashTolerance;
+    private System.Windows.Forms.Label lblColorTolerance;
+    private System.Windows.Forms.NumericUpDown numericColorTolerance;
+    private System.Windows.Forms.CheckBox chkPrefetch;
+    private System.Windows.Forms.CheckBox chkPrefilter;
+    private System.Windows.Forms.CheckBox chkShowMetrics;
     private System.Windows.Forms.FlowLayoutPanel confirmPanel;
     private System.Windows.Forms.Button btnOk;
     private System.Windows.Forms.Button btnCancel;
