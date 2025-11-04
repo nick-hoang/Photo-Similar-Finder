@@ -14,7 +14,9 @@ static class Program
 
         using var thumbnailCache = new ThumbnailCacheService();
         var settingsService = new SettingsService();
-        var similarityService = new MockSimilaritySearchService();
+        var featureCache = new FeatureCacheService();
+        var featureExtractor = new ImageFeatureExtractor();
+        var similarityService = new HybridSimilaritySearchService(featureCache, featureExtractor);
 
         Application.Run(new MainForm(settingsService, similarityService, thumbnailCache));
     }
