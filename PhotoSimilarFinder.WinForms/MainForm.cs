@@ -73,7 +73,9 @@ public partial class MainForm : Form
         UpdateFolderSummary();
         ApplySettingsToServices();
         await RunCacheMaintenanceAsync();
-        StartPrefetchIndexing();
+        // Don't automatically start prefetch indexing on startup
+        // It will run on-demand when needed (e.g., after adding folders, or when user enables it)
+        // StartPrefetchIndexing();
     }
 
     private async Task LoadSettingsAsync()
