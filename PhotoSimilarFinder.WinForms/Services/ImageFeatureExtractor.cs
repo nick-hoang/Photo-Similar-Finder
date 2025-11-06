@@ -18,11 +18,24 @@ public sealed class ImageFeatureExtractor
     private const int HistogramLength = HistogramBinsPerChannel * HistogramBinsPerChannel * HistogramBinsPerChannel;
     private readonly ThumbnailCacheService? _thumbnailCache;
     private readonly int _thumbnailSize;
+    private readonly IPdfImageExtractor? _pdfExtractor;
+    private bool _enablePdfSupport = true;
 
-    public ImageFeatureExtractor(ThumbnailCacheService? thumbnailCache = null, int thumbnailSize = 512)
+    public ImageFeatureExtractor(
+        ThumbnailCacheService? thumbnailCache = null,
+        int thumbnailSize = 512,
+        IPdfImageExtractor? pdfExtractor = null,
+        bool enablePdfSupport = true)
     {
         _thumbnailCache = thumbnailCache;
         _thumbnailSize = thumbnailSize > 0 ? thumbnailSize : 512;
+        _pdfExtractor = pdfExtractor;
+        _enablePdfSupport = enablePdfSupport && pdfExtractor != null;
+    }
+
+    public void SetPdfSupportEnabled(bool enabled)
+    {
+        _enablePdfSupport = enabled && _pdfExtractor != null;
     }
 
     public async Task<ImageFeatureVector?> ExtractAsync(string filePath, CancellationToken cancellationToken = default)
@@ -39,6 +52,12 @@ public sealed class ImageFeatureExtractor
     {
         var info = new FileInfo(filePath);
         
+        // Handle PDF files separately (only if PDF support is enabled)
+        if (_enablePdfSupport && SupportedFileExtensions.IsPdf(filePath))
+        {
+            return await ExtractFromPdfAsync(filePath, info, cancellationToken).ConfigureAwait(false);
+        }
+
         // Compute SHA256 and get dimensions from original file in one pass
         Size originalSize = Size.Empty;
         string sha256;
@@ -46,9 +65,21 @@ public sealed class ImageFeatureExtractor
         {
             using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 81920, FileOptions.SequentialScan);
             sha256 = ComputeSha256(stream, cancellationToken);
-            stream.Position = 0;
-            using var infoImage = Image.FromStream(stream, useEmbeddedColorManagement: false, validateImageData: false);
-            originalSize = infoImage.Size;
+            
+            // Try to get dimensions (skip for PDFs - will get from extracted image)
+            if (!SupportedFileExtensions.IsPdf(filePath))
+            {
+                try
+                {
+                    stream.Position = 0;
+                    using var infoImage = Image.FromStream(stream, useEmbeddedColorManagement: false, validateImageData: false);
+                    originalSize = infoImage.Size;
+                }
+                catch
+                {
+                    // If image loading fails, continue without dimensions
+                }
+            }
         }
         catch
         {
@@ -79,14 +110,25 @@ public sealed class ImageFeatureExtractor
             if (thumbnail != null)
             {
                 // Use cached thumbnail - convert to bitmap for analysis
-                analysisBitmap = new Bitmap(thumbnail);
+                // Clone to ensure we have an independent copy
+                analysisBitmap = new Bitmap(thumbnail.Width, thumbnail.Height, thumbnail.PixelFormat);
+                using var graphics = Graphics.FromImage(analysisBitmap);
+                graphics.DrawImage(thumbnail, 0, 0);
             }
             else
             {
                 // Fallback: create thumbnail from original (if cache not available)
-                using var originalStream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-                using var original = new Bitmap(originalStream);
-                analysisBitmap = CreateAnalysisBitmap(original, _thumbnailSize);
+                try
+                {
+                    using var originalStream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                    using var original = Image.FromStream(originalStream, useEmbeddedColorManagement: false, validateImageData: false);
+                    analysisBitmap = CreateAnalysisBitmap(original, _thumbnailSize);
+                }
+                catch
+                {
+                    // If image loading fails, return null
+                    return null;
+                }
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -111,6 +153,92 @@ public sealed class ImageFeatureExtractor
         {
             thumbnail?.Dispose();
             analysisBitmap?.Dispose();
+        }
+    }
+
+    private async Task<ImageFeatureVector?> ExtractFromPdfAsync(string filePath, FileInfo info, CancellationToken cancellationToken)
+    {
+        if (_pdfExtractor == null)
+        {
+            return null;
+        }
+
+        // Compute SHA256 from PDF file
+        string sha256;
+        try
+        {
+            using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 81920, FileOptions.SequentialScan);
+            sha256 = ComputeSha256(stream, cancellationToken);
+        }
+        catch
+        {
+            return null;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // Extract first page from PDF
+        Image? pdfPageImage = null;
+        try
+        {
+            pdfPageImage = await _pdfExtractor.ExtractFirstPageImageAsync(filePath, cancellationToken).ConfigureAwait(false);
+            if (pdfPageImage == null)
+            {
+                return null;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // Get thumbnail from cache (or create if not cached)
+            Image? thumbnail = null;
+            if (_thumbnailCache != null)
+            {
+                thumbnail = await _thumbnailCache.GetThumbnailAsync(filePath, _thumbnailSize, cancellationToken).ConfigureAwait(false);
+            }
+
+            Bitmap? analysisBitmap = null;
+            try
+            {
+                if (thumbnail != null)
+                {
+                    // Clone to ensure we have an independent copy
+                    analysisBitmap = new Bitmap(thumbnail.Width, thumbnail.Height, thumbnail.PixelFormat);
+                    using var graphics = Graphics.FromImage(analysisBitmap);
+                    graphics.DrawImage(thumbnail, 0, 0);
+                }
+                else
+                {
+                    // Create analysis bitmap from PDF page image
+                    analysisBitmap = CreateAnalysisBitmap(pdfPageImage, _thumbnailSize);
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var hash = ComputePerceptualHash(analysisBitmap);
+                var histogram = new float[HistogramLength];
+                var averageColor = ComputeHistogramAndAverage(analysisBitmap, histogram);
+
+                return new ImageFeatureVector
+                {
+                    PerceptualHash = hash,
+                    Histogram = histogram,
+                    Width = pdfPageImage.Width,
+                    Height = pdfPageImage.Height,
+                    AverageColor = averageColor,
+                    Sha256Hash = sha256,
+                    LastModifiedUtc = info.LastWriteTimeUtc,
+                    FileSizeBytes = info.Length
+                };
+            }
+            finally
+            {
+                thumbnail?.Dispose();
+                analysisBitmap?.Dispose();
+            }
+        }
+        finally
+        {
+            pdfPageImage?.Dispose();
         }
     }
 

@@ -32,6 +32,8 @@ partial class ManageFoldersForm
         btnEnableAll = new System.Windows.Forms.Button();
         btnDisableAll = new System.Windows.Forms.Button();
         btnRebuildCache = new System.Windows.Forms.Button();
+        progressBar = new System.Windows.Forms.ProgressBar();
+        lblRebuildStatus = new System.Windows.Forms.Label();
         settingsPanel = new System.Windows.Forms.FlowLayoutPanel();
         lblMaxResults = new System.Windows.Forms.Label();
         numericMaxResults = new System.Windows.Forms.NumericUpDown();
@@ -46,6 +48,7 @@ partial class ManageFoldersForm
         chkPrefetch = new System.Windows.Forms.CheckBox();
         chkPrefilter = new System.Windows.Forms.CheckBox();
         chkShowMetrics = new System.Windows.Forms.CheckBox();
+        chkPdfSupport = new System.Windows.Forms.CheckBox();
         confirmPanel = new System.Windows.Forms.FlowLayoutPanel();
         btnOk = new System.Windows.Forms.Button();
         btnCancel = new System.Windows.Forms.Button();
@@ -90,6 +93,8 @@ partial class ManageFoldersForm
         // 
         // bottomPanel
         // 
+        bottomPanel.Controls.Add(lblRebuildStatus);
+        bottomPanel.Controls.Add(progressBar);
         bottomPanel.Controls.Add(confirmPanel);
         bottomPanel.Controls.Add(settingsPanel);
         bottomPanel.Controls.Add(actionButtonsPanel);
@@ -97,7 +102,7 @@ partial class ManageFoldersForm
         bottomPanel.Location = new System.Drawing.Point(0, 381);
         bottomPanel.Name = "bottomPanel";
         bottomPanel.Padding = new System.Windows.Forms.Padding(12);
-        bottomPanel.Size = new System.Drawing.Size(1024, 80);
+        bottomPanel.Size = new System.Drawing.Size(1024, 120);
         bottomPanel.TabIndex = 1;
         // 
         // actionButtonsPanel
@@ -174,6 +179,25 @@ partial class ManageFoldersForm
         btnRebuildCache.UseVisualStyleBackColor = true;
         btnRebuildCache.Click += BtnRebuildCache_Click;
         // 
+        // progressBar
+        // 
+        progressBar.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
+        | System.Windows.Forms.AnchorStyles.Right)));
+        progressBar.Location = new System.Drawing.Point(15, 85);
+        progressBar.Name = "progressBar";
+        progressBar.Size = new System.Drawing.Size(994, 23);
+        progressBar.TabIndex = 5;
+        // 
+        // lblRebuildStatus
+        // 
+        lblRebuildStatus.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
+        | System.Windows.Forms.AnchorStyles.Right)));
+        lblRebuildStatus.AutoSize = true;
+        lblRebuildStatus.Location = new System.Drawing.Point(15, 67);
+        lblRebuildStatus.Name = "lblRebuildStatus";
+        lblRebuildStatus.Size = new System.Drawing.Size(0, 15);
+        lblRebuildStatus.TabIndex = 6;
+        // 
         // settingsPanel
         // 
         settingsPanel.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
@@ -192,6 +216,7 @@ partial class ManageFoldersForm
         settingsPanel.Controls.Add(chkPrefetch);
         settingsPanel.Controls.Add(chkPrefilter);
         settingsPanel.Controls.Add(chkShowMetrics);
+        settingsPanel.Controls.Add(chkPdfSupport);
         settingsPanel.Location = new System.Drawing.Point(430, 15);
         settingsPanel.MaximumSize = new System.Drawing.Size(560, 0);
         settingsPanel.Name = "settingsPanel";
@@ -343,6 +368,18 @@ partial class ManageFoldersForm
         chkShowMetrics.Text = "Show perf. metrics";
         chkShowMetrics.UseVisualStyleBackColor = true;
         // 
+        // chkPdfSupport
+        // 
+        chkPdfSupport.Anchor = System.Windows.Forms.AnchorStyles.Left;
+        chkPdfSupport.AutoSize = true;
+        chkPdfSupport.Location = new System.Drawing.Point(1227, 17);
+        chkPdfSupport.Margin = new System.Windows.Forms.Padding(3, 3, 3, 0);
+        chkPdfSupport.Name = "chkPdfSupport";
+        chkPdfSupport.Size = new System.Drawing.Size(96, 19);
+        chkPdfSupport.TabIndex = 13;
+        chkPdfSupport.Text = "PDF support";
+        chkPdfSupport.UseVisualStyleBackColor = true;
+        // 
         // confirmPanel
         // 
         confirmPanel.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
@@ -436,8 +473,11 @@ partial class ManageFoldersForm
     private System.Windows.Forms.CheckBox chkPrefetch;
     private System.Windows.Forms.CheckBox chkPrefilter;
     private System.Windows.Forms.CheckBox chkShowMetrics;
+    private System.Windows.Forms.CheckBox chkPdfSupport;
     private System.Windows.Forms.FlowLayoutPanel confirmPanel;
     private System.Windows.Forms.Button btnOk;
     private System.Windows.Forms.Button btnCancel;
+    private System.Windows.Forms.ProgressBar progressBar;
+    private System.Windows.Forms.Label lblRebuildStatus;
 }
 

@@ -17,10 +17,9 @@ public sealed class HybridSimilaritySearchService : ISimilaritySearchService
     private readonly ImageFeatureExtractor _featureExtractor;
     private readonly DirectoryInventoryService _inventoryService;
 
-    private static readonly string[] SupportedExtensions =
-    {
-        ".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff"
-    };
+    // Use centralized supported extensions
+    private static bool IsSupported(string filePath)
+        => SupportedFileExtensions.IsSupported(filePath);
 
     public HybridSimilaritySearchService(
         FeatureCacheService cacheService,
@@ -136,8 +135,7 @@ public sealed class HybridSimilaritySearchService : ISimilaritySearchService
 
     private static bool IsSupportedImage(string filePath)
     {
-        var extension = Path.GetExtension(filePath);
-        return !string.IsNullOrWhiteSpace(extension) && SupportedExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase);
+        return IsSupported(filePath);
     }
 
     private static bool PassesPrefilter(ImageFeatureVector query, ImageFeatureVector candidate, SimilaritySearchOptions options)

@@ -16,15 +16,24 @@ public sealed class ThumbnailCacheService : IDisposable
     private readonly ConcurrentDictionary<string, CacheEntry> _memoryCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly StoragePaths? _storagePaths;
     private readonly bool _enableDiskCache;
+    private readonly IPdfImageExtractor? _pdfExtractor;
+    private bool _enablePdfSupport = true;
 
-    public ThumbnailCacheService(StoragePaths? storagePaths = null, bool enableDiskCache = true)
+    public ThumbnailCacheService(StoragePaths? storagePaths = null, bool enableDiskCache = true, IPdfImageExtractor? pdfExtractor = null, bool enablePdfSupport = true)
     {
         _storagePaths = storagePaths;
         _enableDiskCache = enableDiskCache && storagePaths != null;
+        _pdfExtractor = pdfExtractor;
+        _enablePdfSupport = enablePdfSupport && pdfExtractor != null;
         if (_enableDiskCache)
         {
             Directory.CreateDirectory(_storagePaths!.ThumbnailsDirectory);
         }
+    }
+
+    public void SetPdfSupportEnabled(bool enabled)
+    {
+        _enablePdfSupport = enabled && _pdfExtractor != null;
     }
 
     public Task<Image?> GetThumbnailAsync(string filePath, int maxEdge, CancellationToken cancellationToken = default)
@@ -82,7 +91,9 @@ public sealed class ThumbnailCacheService : IDisposable
                     try
                     {
                         using var diskStream = new FileStream(diskPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-                        var diskThumbnail = new Bitmap(diskStream);
+                        using var tempBitmap = new Bitmap(diskStream);
+                        // Clone to detach from stream
+                        var diskThumbnail = new Bitmap(tempBitmap);
                         var newEntry = new CacheEntry(diskThumbnail, lastWrite, DateTime.UtcNow);
                         _memoryCache.AddOrUpdate(cacheKey, newEntry, (_, oldEntry) =>
                         {
@@ -131,35 +142,80 @@ public sealed class ThumbnailCacheService : IDisposable
         return Clone(thumbnail);
     }
 
-    private static Image? CreateThumbnail(string filePath, int maxEdge, CancellationToken cancellationToken)
+    private Image? CreateThumbnail(string filePath, int maxEdge, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        using var originalStream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        using var original = Image.FromStream(originalStream, useEmbeddedColorManagement: false, validateImageData: false);
+        Image? original = null;
+        Image? clonedOriginal = null;
+        try
+        {
+            // Handle PDF files (only if PDF support is enabled)
+            if (_enablePdfSupport && SupportedFileExtensions.IsPdf(filePath))
+            {
+                if (_pdfExtractor == null)
+                {
+                    return null;
+                }
 
-        var targetSize = CalculateTargetSize(original.Size, maxEdge);
+                original = _pdfExtractor.ExtractFirstPageImageAsync(filePath, cancellationToken).GetAwaiter().GetResult();
+                if (original == null)
+                {
+                    return null;
+                }
+                
+                // Clone to ensure we have an independent copy
+                clonedOriginal = (Image)original.Clone();
+            }
+            else
+            {
+                // Handle regular image files
+                // GDI+ requires the stream to remain open for the image lifetime
+                // So we load and immediately clone to detach from the stream
+                using var originalStream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                original = Image.FromStream(originalStream, useEmbeddedColorManagement: false, validateImageData: false);
+                // Clone immediately to detach from stream before it's disposed
+                clonedOriginal = (Image)original.Clone();
+            }
 
-        var bitmap = new Bitmap(maxEdge, maxEdge, PixelFormat.Format32bppArgb);
-        bitmap.SetResolution(original.HorizontalResolution, original.VerticalResolution);
+            if (clonedOriginal == null)
+            {
+                return null;
+            }
 
-        using var graphics = Graphics.FromImage(bitmap);
-        graphics.Clear(Color.FromArgb(240, 240, 240));
-        graphics.CompositingQuality = CompositingQuality.HighQuality;
-        graphics.SmoothingMode = SmoothingMode.HighQuality;
-        graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            var targetSize = CalculateTargetSize(clonedOriginal.Size, maxEdge);
 
-        var destination = new Rectangle(
-            (maxEdge - targetSize.Width) / 2,
-            (maxEdge - targetSize.Height) / 2,
-            targetSize.Width,
-            targetSize.Height);
+            var bitmap = new Bitmap(maxEdge, maxEdge, PixelFormat.Format32bppArgb);
+            bitmap.SetResolution(clonedOriginal.HorizontalResolution, clonedOriginal.VerticalResolution);
 
-        cancellationToken.ThrowIfCancellationRequested();
-        graphics.DrawImage(original, destination);
+            using var graphics = Graphics.FromImage(bitmap);
+            graphics.Clear(Color.FromArgb(240, 240, 240));
+            graphics.CompositingQuality = CompositingQuality.HighQuality;
+            graphics.SmoothingMode = SmoothingMode.HighQuality;
+            graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
-        return bitmap;
+            var destination = new Rectangle(
+                (maxEdge - targetSize.Width) / 2,
+                (maxEdge - targetSize.Height) / 2,
+                targetSize.Width,
+                targetSize.Height);
+
+            cancellationToken.ThrowIfCancellationRequested();
+            graphics.DrawImage(clonedOriginal, destination);
+
+            return bitmap;
+        }
+        finally
+        {
+            // Dispose cloned copy
+            clonedOriginal?.Dispose();
+            // Dispose original if it's a PDF (we created it)
+            if (original != null && _enablePdfSupport && SupportedFileExtensions.IsPdf(filePath))
+            {
+                original.Dispose();
+            }
+        }
     }
 
     private static Size CalculateTargetSize(Size original, int maxEdge)

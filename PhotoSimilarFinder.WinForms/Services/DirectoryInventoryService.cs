@@ -9,6 +9,20 @@ public sealed class DirectoryInventoryService
 {
     private readonly object _lock = new();
     private readonly Dictionary<string, DirectorySnapshot> _snapshots = new(StringComparer.OrdinalIgnoreCase);
+    private bool _enablePdfSupport = true;
+
+    public void SetPdfSupportEnabled(bool enabled)
+    {
+        lock (_lock)
+        {
+            if (_enablePdfSupport != enabled)
+            {
+                _enablePdfSupport = enabled;
+                // Invalidate all snapshots to force rebuild with new setting
+                _snapshots.Clear();
+            }
+        }
+    }
 
     public IReadOnlyList<FileEntry> GetFiles(IEnumerable<string> directories, CancellationToken cancellationToken = default)
     {
@@ -49,19 +63,25 @@ public sealed class DirectoryInventoryService
                 }
             }
 
-            var updated = BuildSnapshot(directory);
+            var updated = BuildSnapshot(directory, _enablePdfSupport);
             _snapshots[directory] = updated;
             return updated;
         }
     }
 
-    private static DirectorySnapshot BuildSnapshot(string directory)
+    private static DirectorySnapshot BuildSnapshot(string directory, bool enablePdfSupport)
     {
         var files = new List<FileEntry>();
         foreach (var file in Directory.EnumerateFiles(directory, "*.*", SearchOption.AllDirectories))
         {
             try
             {
+                // Filter by supported extensions for performance
+                if (!SupportedFileExtensions.IsSupported(file, enablePdfSupport))
+                {
+                    continue;
+                }
+
                 var info = new FileInfo(file);
                 files.Add(new FileEntry(file, info.Length, info.LastWriteTimeUtc));
             }

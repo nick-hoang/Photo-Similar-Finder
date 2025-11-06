@@ -27,6 +27,7 @@ public partial class MainForm : Form
     private readonly ThumbnailCacheService _thumbnailCache;
     private readonly StoragePaths _storagePaths;
     private readonly CacheMaintenanceService _cacheMaintenanceService;
+    private readonly ImageFeatureExtractor _featureExtractor;
 
     private AppSettings _settings = AppSettings.CreateDefault();
     private string? _queryImagePath;
@@ -46,7 +47,8 @@ public partial class MainForm : Form
         DirectoryInventoryService inventoryService,
         ISimilaritySearchService similaritySearchService,
         ThumbnailCacheService thumbnailCache,
-        StoragePaths storagePaths)
+        StoragePaths storagePaths,
+        ImageFeatureExtractor featureExtractor)
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _featureCache = featureCache ?? throw new ArgumentNullException(nameof(featureCache));
@@ -55,6 +57,7 @@ public partial class MainForm : Form
         _similaritySearchService = similaritySearchService ?? throw new ArgumentNullException(nameof(similaritySearchService));
         _thumbnailCache = thumbnailCache ?? throw new ArgumentNullException(nameof(thumbnailCache));
         _storagePaths = storagePaths ?? throw new ArgumentNullException(nameof(storagePaths));
+        _featureExtractor = featureExtractor ?? throw new ArgumentNullException(nameof(featureExtractor));
         _cacheMaintenanceService = new CacheMaintenanceService(_featureCache, _storagePaths);
 
         InitializeComponent();
@@ -150,10 +153,10 @@ public partial class MainForm : Form
     {
         try
         {
-            UpdateStatus("Clearing caches...");
+            UpdateStatus("Clearing caches... Note: Folder configuration is preserved.");
             await Task.Run(async () =>
             {
-                // Clear feature cache
+                // Clear feature cache (indexes)
                 await _featureCache.ClearAllAsync().ConfigureAwait(false);
 
                 // Clear thumbnail cache (memory + disk)
@@ -174,23 +177,28 @@ public partial class MainForm : Form
                     }
                 }
 
-                // Clear directory inventory cache (invalidate all enabled folders)
+                // Invalidate directory inventory cache to force refresh
+                // This does NOT remove folders from settings, only clears the cache
                 foreach (var folder in _settings.GetEnabledFolders())
                 {
                     _inventoryService.Invalidate(folder);
                 }
             }).ConfigureAwait(true);
 
-            UpdateStatus("Cache cleared. Indexing will start automatically.");
+            UpdateStatus("Cache cleared. Rebuilding indexes in background... (You can search while indexing)");
+            
+            // Start indexing in background - indexes will be available incrementally
+            // The folder list is NOT affected - it's preserved in settings
+            StartPrefetchIndexing();
             
             if (_settings.ShowPerformanceMetrics)
             {
-                metricsLabel.Text = "Cache cleared · rebuild started";
+                metricsLabel.Text = "Indexes rebuilding in background";
             }
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"Failed to clear cache.\n{ex.Message}", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, $"Failed to rebuild indexes.\n{ex.Message}", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -282,7 +290,7 @@ public partial class MainForm : Form
     {
         using var dialog = new OpenFileDialog
         {
-            Filter = "Image Files|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff|All Files|*.*",
+            Filter = "Image Files|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff|PDF Files|*.pdf|All Supported|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.pdf|All Files|*.*",
             Title = "Select Query Image"
         };
 
@@ -313,7 +321,14 @@ public partial class MainForm : Form
             _settings.HashFilterTolerance,
             _settings.ColorFilterTolerance,
             _settings.ShowPerformanceMetrics,
-            _settings.EnablePrefilter);
+            _settings.EnablePrefilter,
+            _settings.EnablePdfSupport,
+            _featureCache,
+            _indexingService,
+            _inventoryService,
+            _thumbnailCache,
+            _storagePaths,
+            _featureExtractor);
         var result = dialog.ShowDialog(this);
 
         if (result == DialogResult.OK)
@@ -327,20 +342,29 @@ public partial class MainForm : Form
             _settings.EnablePrefetchIndexing = dialog.ResultPrefetchEnabled;
             _settings.ShowPerformanceMetrics = dialog.ResultShowMetrics;
             _settings.EnablePrefilter = dialog.ResultPrefilterEnabled;
+            _settings.EnablePdfSupport = dialog.ResultPdfSupportEnabled;
             await SaveSettingsAsync().ConfigureAwait(false);
             UpdateFolderSummary();
             ApplySettingsToServices();
+            
+            // Update PDF support in services
+            _featureExtractor.SetPdfSupportEnabled(_settings.EnablePdfSupport);
+            _thumbnailCache.SetPdfSupportEnabled(_settings.EnablePdfSupport);
+            _inventoryService.SetPdfSupportEnabled(_settings.EnablePdfSupport);
 
-            if (dialog.ResultRebuildCache)
+            // Rebuild was already handled in the dialog if ResultRebuildCache is true
+            if (!dialog.ResultRebuildCache)
             {
-                await RebuildCacheAsync().ConfigureAwait(false);
+                await RunCacheMaintenanceAsync().ConfigureAwait(false);
+                // Start indexing for any new or changed folders
+                StartPrefetchIndexing();
             }
             else
             {
-                await RunCacheMaintenanceAsync().ConfigureAwait(false);
+                // Rebuild was completed in the dialog, but we should still start prefetch
+                // for any newly added folders (though rebuild already indexed everything)
+                StartPrefetchIndexing();
             }
-
-            StartPrefetchIndexing();
         }
         else if (initialLaunch && !_settings.SourceFolders.Any())
         {

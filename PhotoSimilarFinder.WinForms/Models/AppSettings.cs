@@ -62,6 +62,11 @@ public class AppSettings
     /// </summary>
     public int FeatureExtractionThumbnailSize { get; set; } = 512;
 
+    /// <summary>
+    /// Enables PDF file support (extracts images from first page of PDF files).
+    /// </summary>
+    public bool EnablePdfSupport { get; set; } = true;
+
     public static AppSettings CreateDefault() => new();
 
     public IEnumerable<string> GetEnabledFolders()

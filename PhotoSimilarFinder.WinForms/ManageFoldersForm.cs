@@ -3,15 +3,25 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using PhotoSimilarFinder.WinForms.Models;
+using PhotoSimilarFinder.WinForms.Services;
 
 namespace PhotoSimilarFinder.WinForms;
 
 public partial class ManageFoldersForm : Form
 {
     private readonly BindingList<FolderEntry> _folders;
+    private readonly FeatureCacheService _featureCache;
+    private readonly FeatureIndexingService _indexingService;
+    private readonly DirectoryInventoryService _inventoryService;
+    private readonly ThumbnailCacheService _thumbnailCache;
+    private readonly StoragePaths _storagePaths;
+    private readonly ImageFeatureExtractor _featureExtractor;
     private bool _suppressCheckedEvents;
+    private CancellationTokenSource? _rebuildCts;
 
     public ManageFoldersForm(
         IEnumerable<FolderEntry>? folders,
@@ -22,9 +32,23 @@ public partial class ManageFoldersForm : Form
         int hashTolerance,
         double colorTolerance,
         bool showMetrics,
-        bool enablePrefilter)
+        bool enablePrefilter,
+        bool enablePdfSupport,
+        FeatureCacheService? featureCache = null,
+        FeatureIndexingService? indexingService = null,
+        DirectoryInventoryService? inventoryService = null,
+        ThumbnailCacheService? thumbnailCache = null,
+        StoragePaths? storagePaths = null,
+        ImageFeatureExtractor? featureExtractor = null)
     {
         InitializeComponent();
+
+        _featureCache = featureCache ?? throw new ArgumentNullException(nameof(featureCache));
+        _indexingService = indexingService ?? throw new ArgumentNullException(nameof(indexingService));
+        _inventoryService = inventoryService ?? throw new ArgumentNullException(nameof(inventoryService));
+        _thumbnailCache = thumbnailCache ?? throw new ArgumentNullException(nameof(thumbnailCache));
+        _storagePaths = storagePaths ?? throw new ArgumentNullException(nameof(storagePaths));
+        _featureExtractor = featureExtractor ?? throw new ArgumentNullException(nameof(featureExtractor));
 
         _folders = new BindingList<FolderEntry>(folders?.Select(f => new FolderEntry
         {
@@ -40,6 +64,12 @@ public partial class ManageFoldersForm : Form
         chkPrefetch.Checked = enablePrefetch;
         chkPrefilter.Checked = enablePrefilter;
         chkShowMetrics.Checked = showMetrics;
+        chkPdfSupport.Checked = enablePdfSupport;
+        
+        // Initialize progress UI
+        progressBar.Visible = false;
+        lblRebuildStatus.Visible = false;
+        
         RefreshListView();
     }
 
@@ -68,6 +98,9 @@ public partial class ManageFoldersForm : Form
 
     public bool ResultPrefilterEnabled { get; private set; }
         = true;
+
+    public bool ResultPdfSupportEnabled { get; private set; }
+        = false;
 
     public bool ResultRebuildCache { get; private set; }
 
@@ -251,6 +284,7 @@ public partial class ManageFoldersForm : Form
         ResultPrefetchEnabled = chkPrefetch.Checked;
         ResultShowMetrics = chkShowMetrics.Checked;
         ResultPrefilterEnabled = chkPrefilter.Checked;
+        ResultPdfSupportEnabled = chkPdfSupport.Checked;
 
         DialogResult = DialogResult.OK;
         Close();
@@ -272,14 +306,18 @@ public partial class ManageFoldersForm : Form
         e.Item.SubItems[1].Text = folder.IsEnabled ? "Enabled" : "Disabled";
     }
 
-    private void BtnRebuildCache_Click(object? sender, EventArgs e)
+    private async void BtnRebuildCache_Click(object? sender, EventArgs e)
     {
         var result = MessageBox.Show(
             this,
-            "This will clear all feature cache and thumbnail cache, then rebuild the indexes.\n\n" +
+            "This will rebuild the feature indexes and thumbnail cache.\n\n" +
+            "- All feature caches will be cleared and rebuilt\n" +
+            "- All thumbnail caches will be cleared and rebuilt\n" +
+            "- Your folder configuration will NOT be changed\n" +
+            "- Progress will be shown in this dialog\n\n" +
             "This operation may take a while depending on the number of images.\n\n" +
             "Continue?",
-            "Rebuild Indexes and Cache",
+            "Rebuild Indexes",
             MessageBoxButtons.YesNo,
             MessageBoxIcon.Question,
             MessageBoxDefaultButton.Button2);
@@ -289,9 +327,163 @@ public partial class ManageFoldersForm : Form
             return;
         }
 
-        ResultRebuildCache = true;
-        DialogResult = DialogResult.OK;
-        Close();
+        // Cancel any existing rebuild
+        _rebuildCts?.Cancel();
+        _rebuildCts?.Dispose();
+        _rebuildCts = new CancellationTokenSource();
+
+        // Disable button during rebuild
+        btnRebuildCache.Enabled = false;
+        btnOk.Enabled = false;
+        btnCancel.Enabled = false;
+
+        // Show progress UI
+        progressBar.Visible = true;
+        progressBar.Style = ProgressBarStyle.Marquee;
+        lblRebuildStatus.Visible = true;
+        lblRebuildStatus.Text = "Clearing caches...";
+
+        try
+        {
+            await RebuildCacheAsync(_rebuildCts.Token).ConfigureAwait(true);
+            
+            lblRebuildStatus.Text = "Rebuild completed successfully!";
+            progressBar.Style = ProgressBarStyle.Continuous;
+            progressBar.Value = 100;
+            
+            ResultRebuildCache = true;
+        }
+        catch (OperationCanceledException)
+        {
+            lblRebuildStatus.Text = "Rebuild cancelled.";
+            progressBar.Visible = false;
+        }
+        catch (Exception ex)
+        {
+            lblRebuildStatus.Text = $"Rebuild failed: {ex.Message}";
+            MessageBox.Show(this, $"Failed to rebuild indexes.\n{ex.Message}", Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            // Re-enable buttons
+            btnRebuildCache.Enabled = true;
+            btnOk.Enabled = true;
+            btnCancel.Enabled = true;
+            
+            // Hide progress after a delay
+            await Task.Delay(2000).ConfigureAwait(true);
+            if (lblRebuildStatus.Visible)
+            {
+                progressBar.Visible = false;
+                lblRebuildStatus.Visible = false;
+            }
+        }
+    }
+
+    private async Task RebuildCacheAsync(CancellationToken cancellationToken)
+    {
+        // Clear caches
+        await Task.Run(async () =>
+        {
+            if (InvokeRequired)
+            {
+                BeginInvoke(new Action(() => lblRebuildStatus.Text = "Clearing feature cache..."));
+            }
+            else
+            {
+                lblRebuildStatus.Text = "Clearing feature cache...";
+            }
+
+            await _featureCache.ClearAllAsync(cancellationToken).ConfigureAwait(false);
+
+            if (InvokeRequired)
+            {
+                BeginInvoke(new Action(() => lblRebuildStatus.Text = "Clearing thumbnail cache..."));
+            }
+            else
+            {
+                lblRebuildStatus.Text = "Clearing thumbnail cache...";
+            }
+
+            _thumbnailCache.Clear();
+            if (Directory.Exists(_storagePaths.ThumbnailsDirectory))
+            {
+                var files = Directory.GetFiles(_storagePaths.ThumbnailsDirectory);
+                foreach (var file in files)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
+                    {
+                        File.Delete(file);
+                    }
+                    catch
+                    {
+                        // Ignore individual file deletion errors
+                    }
+                }
+            }
+
+            // Invalidate directory inventory cache
+            var enabledFolders = _folders.Where(f => f.IsEnabled && Directory.Exists(f.Path)).Select(f => f.Path).ToList();
+            foreach (var folder in enabledFolders)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                _inventoryService.Invalidate(folder);
+            }
+        }, cancellationToken).ConfigureAwait(true);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // Rebuild indexes with progress
+        var enabledFolders = _folders.Where(f => f.IsEnabled && Directory.Exists(f.Path)).Select(f => f.Path).ToList();
+        if (enabledFolders.Count == 0)
+        {
+            return;
+        }
+
+        if (InvokeRequired)
+        {
+            BeginInvoke(new Action(() =>
+            {
+                progressBar.Style = ProgressBarStyle.Continuous;
+                progressBar.Value = 0;
+                lblRebuildStatus.Text = "Rebuilding indexes...";
+            }));
+        }
+        else
+        {
+            progressBar.Style = ProgressBarStyle.Continuous;
+            progressBar.Value = 0;
+            lblRebuildStatus.Text = "Rebuilding indexes...";
+        }
+
+        var progress = new Progress<IndexerProgress>(p =>
+        {
+            if (InvokeRequired)
+            {
+                BeginInvoke(new Action(() =>
+                {
+                    progressBar.Maximum = p.Total;
+                    progressBar.Value = p.Processed;
+                    lblRebuildStatus.Text = $"Rebuilding indexes... {p.Processed}/{p.Total} ({p.Percentage:P0})";
+                }));
+            }
+            else
+            {
+                progressBar.Maximum = p.Total;
+                progressBar.Value = p.Processed;
+                lblRebuildStatus.Text = $"Rebuilding indexes... {p.Processed}/{p.Total} ({p.Percentage:P0})";
+            }
+        });
+
+        await _indexingService.IndexAsync(enabledFolders, cancellationToken, progress).ConfigureAwait(true);
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        _rebuildCts?.Cancel();
+        _rebuildCts?.Dispose();
+        base.OnFormClosing(e);
     }
 }
 
