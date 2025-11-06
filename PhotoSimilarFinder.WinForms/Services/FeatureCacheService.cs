@@ -159,16 +159,12 @@ public sealed class FeatureCacheService : IDisposable
 
         await Task.Run(() =>
         {
-            try
-            {
-                Collection.Upsert(doc);
-            }
-            catch (LiteException ex) when (ex.Message.Contains("duplicate key") || ex.Message.Contains("unique index"))
-            {
-                // If Upsert fails due to unique index violation, delete and re-insert
-                Collection.Delete(normalizedPath);
-                Collection.Insert(doc);
-            }
+            // Delete existing document if it exists (by Path)
+            // This avoids duplicate key issues and ensures clean state
+            Collection.DeleteMany(x => x.Path == normalizedPath);
+            
+            // Insert the new document
+            Collection.Insert(doc);
         }, cancellationToken).ConfigureAwait(false);
     }
 
