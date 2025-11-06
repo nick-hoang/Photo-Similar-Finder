@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using UglyToad.PdfPig;
@@ -43,7 +44,6 @@ public sealed class PdfImageExtractorService : IPdfImageExtractor
 
     private static Image? TryExtractEmbeddedImage(string pdfPath, CancellationToken cancellationToken)
     {
-
         using var document = PdfDocument.Open(pdfPath);
         if (document.NumberOfPages == 0)
         {
@@ -67,20 +67,111 @@ public sealed class PdfImageExtractorService : IPdfImageExtractor
 
             try
             {
-                // Try to get the raw image bytes
-                if (image.TryGetBytes(out var bytes) && bytes != null && bytes.Count > 0)
-                {
-                    // Convert IReadOnlyList<byte> to byte[]
-                    var byteArray = bytes.ToArray();
+                byte[]? imageBytes = null;
 
-                    // GDI+ requires the stream to remain open for the bitmap lifetime
-                    // So we load the image and clone it to detach from the stream
-                    using var stream = new MemoryStream(byteArray);
-                    using var tempBitmap = new Bitmap(stream);
-                    // Clone to create a new bitmap that doesn't depend on the stream
-                    var bitmap = new Bitmap(tempBitmap);
-                    // Return the first successfully extracted image
-                    return bitmap;
+                // Method 1: TryGetBytes (for decoded images) - primary method
+                if (image.TryGetBytes(out var decodedBytes) && decodedBytes != null && decodedBytes.Count > 0)
+                {
+                    imageBytes = decodedBytes.ToArray();
+                }
+                // Method 2: Try RawBytes property via reflection (for raw embedded images)
+                else
+                {
+                    try
+                    {
+                        // Use reflection to access RawBytes property if it exists
+                        var imageType = image.GetType();
+                        var rawBytesProperty = imageType.GetProperty("RawBytes", BindingFlags.Public | BindingFlags.Instance);
+                        if (rawBytesProperty != null)
+                        {
+                            var rawBytes = rawBytesProperty.GetValue(image);
+                            if (rawBytes is IReadOnlyList<byte> rawBytesList && rawBytesList.Count > 0)
+                            {
+                                imageBytes = rawBytesList.ToArray();
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // RawBytes might not be available or accessible
+                    }
+                }
+
+                // Method 3: Try to access image data through the underlying dictionary/stream
+                if (imageBytes == null || imageBytes.Length == 0)
+                {
+                    try
+                    {
+                        // Try to get the image data through the image's underlying structure
+                        var imageType = image.GetType();
+                        
+                        // Try to get ImageDictionary or similar property
+                        var dictProperty = imageType.GetProperty("ImageDictionary", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                        if (dictProperty == null)
+                        {
+                            dictProperty = imageType.GetProperty("Dictionary", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                        }
+                        
+                        if (dictProperty != null)
+                        {
+                            var dict = dictProperty.GetValue(image);
+                            if (dict != null)
+                            {
+                                // Try to get Stream property from dictionary
+                                var streamProperty = dict.GetType().GetProperty("Stream", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                                if (streamProperty != null)
+                                {
+                                    var streamObj = streamProperty.GetValue(dict);
+                                    if (streamObj != null)
+                                    {
+                                        // Try to get Data or Bytes property from stream
+                                        var dataProperty = streamObj.GetType().GetProperty("Data", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                                        if (dataProperty == null)
+                                        {
+                                            dataProperty = streamObj.GetType().GetProperty("Bytes", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                                        }
+                                        
+                                        if (dataProperty != null)
+                                        {
+                                            var data = dataProperty.GetValue(streamObj);
+                                            if (data is byte[] dataArray && dataArray.Length > 0)
+                                            {
+                                                imageBytes = dataArray;
+                                            }
+                                            else if (data is IReadOnlyList<byte> dataList && dataList.Count > 0)
+                                            {
+                                                imageBytes = dataList.ToArray();
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // This method might not work for all PDF structures
+                    }
+                }
+
+                if (imageBytes != null && imageBytes.Length > 0)
+                {
+                    // Try to create bitmap from the image bytes
+                    try
+                    {
+                        using var stream = new MemoryStream(imageBytes);
+                        using var tempBitmap = new Bitmap(stream);
+                        // Clone to create a new bitmap that doesn't depend on the stream
+                        var bitmap = new Bitmap(tempBitmap);
+                        // Return the first successfully extracted image
+                        return bitmap;
+                    }
+                    catch
+                    {
+                        // Image bytes might not be in a format GDI+ can read directly
+                        // Try next image
+                        continue;
+                    }
                 }
             }
             catch
@@ -89,7 +180,6 @@ public sealed class PdfImageExtractorService : IPdfImageExtractor
                 continue;
             }
         }
-
 
         return null;
     }
