@@ -20,7 +20,9 @@ public class SettingsService : ISettingsService
 
     public SettingsService()
     {
-        _configDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhotoSimilarFinder");
+        // Use application folder instead of AppData
+        var appFolder = AppDomain.CurrentDomain.BaseDirectory;
+        _configDirectory = appFolder;
         _configPath = Path.Combine(_configDirectory, "config.json");
     }
 

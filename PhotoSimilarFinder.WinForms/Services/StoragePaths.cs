@@ -62,7 +62,9 @@ public sealed class StoragePaths
             return Path.GetFullPath(Environment.ExpandEnvironmentVariables(candidate));
         }
 
-        var defaultRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhotoSimilarFinder");
+        // Use application folder instead of AppData
+        var appFolder = AppDomain.CurrentDomain.BaseDirectory;
+        var defaultRoot = Path.Combine(appFolder, "data");
         return defaultRoot;
     }
 
