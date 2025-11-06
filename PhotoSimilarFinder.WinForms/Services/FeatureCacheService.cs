@@ -14,7 +14,7 @@ public sealed class FeatureCacheService : IDisposable
 {
     private const int EstimatedEntrySizeBytes = 1024;
 
-    private readonly string _databasePath;
+    private readonly StoragePaths _paths;
     private readonly object _databaseLock = new();
     private readonly object _memoryLock = new();
     private readonly Dictionary<string, CacheEntry> _memoryCache = new(StringComparer.OrdinalIgnoreCase);
@@ -26,12 +26,14 @@ public sealed class FeatureCacheService : IDisposable
     private long _cacheHits;
     private long _cacheMisses;
 
-    public FeatureCacheService()
+    public FeatureCacheService(StoragePaths storagePaths)
     {
-        var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhotoSimilarFinder", "cache");
-        Directory.CreateDirectory(root);
-        _databasePath = Path.Combine(root, "features.db");
+        _paths = storagePaths ?? throw new ArgumentNullException(nameof(storagePaths));
     }
+
+    public FeatureCacheOptions Options => _options;
+
+    public string DatabasePath => _paths.DatabasePath;
 
     private ILiteCollection<FeatureDocument> Collection
     {
@@ -39,13 +41,7 @@ public sealed class FeatureCacheService : IDisposable
         {
             lock (_databaseLock)
             {
-                if (_database == null)
-                {
-                    _database = new LiteDatabase(_databasePath);
-                    _collection = _database.GetCollection<FeatureDocument>("features");
-                    _collection.EnsureIndex(static x => x.Path, unique: true);
-                }
-
+                EnsureDatabaseLocked();
                 return _collection!;
             }
         }
@@ -54,6 +50,11 @@ public sealed class FeatureCacheService : IDisposable
     public void UpdateOptions(FeatureCacheOptions options)
     {
         _options = options;
+        if (_paths.UpdateRoot(options.RootPath))
+        {
+            ResetDatabase();
+        }
+
         EnforceCapacity();
     }
 
@@ -143,6 +144,7 @@ public sealed class FeatureCacheService : IDisposable
             Width = vector.Width,
             Height = vector.Height,
             AverageColor = new[] { vector.AverageColor.X, vector.AverageColor.Y, vector.AverageColor.Z },
+            Sha256Hash = vector.Sha256Hash,
             LastModifiedUtc = metadata?.LastModifiedUtc ?? vector.LastModifiedUtc,
             FileSizeBytes = metadata?.FileSizeBytes ?? vector.FileSizeBytes
         };
@@ -180,6 +182,73 @@ public sealed class FeatureCacheService : IDisposable
 
             processed++;
             progress?.Report(new IndexerProgress(processed, total));
+        }
+    }
+
+    public async Task<IReadOnlyList<CachedFeatureInfo>> ListEntriesAsync(CancellationToken cancellationToken = default)
+    {
+        return await Task.Run(() =>
+        {
+            return Collection.FindAll()
+                .Select(doc => new CachedFeatureInfo(doc.Path, doc.Sha256Hash ?? string.Empty, doc.LastModifiedUtc, doc.FileSizeBytes))
+                .ToList()
+                .AsReadOnly();
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task RemoveAsync(IEnumerable<string> paths, CancellationToken cancellationToken = default)
+    {
+        var pathSet = new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase);
+        if (pathSet.Count == 0)
+        {
+            return;
+        }
+
+        await Task.Run(() =>
+        {
+            Collection.DeleteMany(doc => pathSet.Contains(doc.Path));
+        }, cancellationToken).ConfigureAwait(false);
+
+        foreach (var path in pathSet)
+        {
+            RemoveFromMemory(path);
+        }
+    }
+
+    public Task ShrinkAsync(CancellationToken cancellationToken = default)
+    {
+        return Task.Run(() =>
+        {
+            lock (_databaseLock)
+            {
+                EnsureDatabaseLocked();
+                _database?.Rebuild();
+            }
+        }, cancellationToken);
+    }
+
+    private void EnsureDatabaseLocked()
+    {
+        if (_database != null)
+        {
+            return;
+        }
+
+        var path = _paths.DatabasePath;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        _database = new LiteDatabase(path);
+        _collection = _database.GetCollection<FeatureDocument>("features");
+        _collection.EnsureIndex(static x => x.Path, unique: true);
+        _collection.EnsureIndex(static x => x.Sha256Hash, unique: false);
+    }
+
+    private void ResetDatabase()
+    {
+        lock (_databaseLock)
+        {
+            _database?.Dispose();
+            _database = null;
+            _collection = null;
         }
     }
 
@@ -268,6 +337,7 @@ public sealed class FeatureCacheService : IDisposable
             Width = doc.Width,
             Height = doc.Height,
             AverageColor = avg,
+            Sha256Hash = doc.Sha256Hash ?? string.Empty,
             LastModifiedUtc = doc.LastModifiedUtc,
             FileSizeBytes = doc.FileSizeBytes
         };
@@ -306,6 +376,8 @@ public sealed class FeatureCacheService : IDisposable
 
         public float[]? AverageColor { get; set; }
 
+        public string? Sha256Hash { get; set; }
+
         public DateTime LastModifiedUtc { get; set; }
 
         public long FileSizeBytes { get; set; }
@@ -319,7 +391,11 @@ public sealed record FeatureCacheOptions
     public int CacheSizeLimitMb { get; init; } = 256;
 
     public int MaxInMemoryEntries { get; init; } = 0;
+
+    public string? RootPath { get; init; }
 }
+
+public readonly record struct CachedFeatureInfo(string FilePath, string Sha256Hash, DateTime LastModifiedUtc, long FileSizeBytes);
 
 public readonly record struct FeatureCacheMetrics(long Hits, long Misses)
 {

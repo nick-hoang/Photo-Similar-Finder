@@ -23,6 +23,11 @@ public class AppSettings
     public bool EnablePrefetchIndexing { get; set; } = true;
 
     /// <summary>
+    /// Override path for cache storage root (null uses default AppData location).
+    /// </summary>
+    public string? CacheRootPath { get; set; }
+
+    /// <summary>
     /// Enables pre-filter checks during similarity scoring.
     /// </summary>
     public bool EnablePrefilter { get; set; } = true;

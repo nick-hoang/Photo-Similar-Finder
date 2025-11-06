@@ -14,12 +14,13 @@ static class Program
 
         using var thumbnailCache = new ThumbnailCacheService();
         var settingsService = new SettingsService();
-        var featureCache = new FeatureCacheService();
+        var storagePaths = new StoragePaths();
+        var featureCache = new FeatureCacheService(storagePaths);
         var featureExtractor = new ImageFeatureExtractor();
         var directoryInventory = new DirectoryInventoryService();
         var similarityService = new HybridSimilaritySearchService(featureCache, featureExtractor, directoryInventory);
         var indexingService = new FeatureIndexingService(featureCache, featureExtractor, directoryInventory);
 
-        Application.Run(new MainForm(settingsService, featureCache, indexingService, directoryInventory, similarityService, thumbnailCache));
+        Application.Run(new MainForm(settingsService, featureCache, indexingService, directoryInventory, similarityService, thumbnailCache, storagePaths));
     }
 }

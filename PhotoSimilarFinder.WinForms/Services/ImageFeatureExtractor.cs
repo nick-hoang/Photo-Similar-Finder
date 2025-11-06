@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Numerics;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using PhotoSimilarFinder.WinForms.Features;
@@ -26,7 +27,9 @@ public sealed class ImageFeatureExtractor
 
     private static ImageFeatureVector? ExtractInternal(string filePath, CancellationToken cancellationToken)
     {
-        using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 81920, FileOptions.SequentialScan);
+        var sha256 = ComputeSha256(stream, cancellationToken);
+        stream.Position = 0;
         using var bitmap = new Bitmap(stream);
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -43,6 +46,7 @@ public sealed class ImageFeatureExtractor
             Width = bitmap.Width,
             Height = bitmap.Height,
             AverageColor = averageColor,
+            Sha256Hash = sha256,
             LastModifiedUtc = info.LastWriteTimeUtc,
             FileSizeBytes = info.Length
         };
@@ -135,6 +139,21 @@ public sealed class ImageFeatureExtractor
 
         var factor = 1f / totalPixels;
         return new Vector3((float)(totalR * factor / 255.0), (float)(totalG * factor / 255.0), (float)(totalB * factor / 255.0));
+    }
+
+    private static string ComputeSha256(Stream stream, CancellationToken cancellationToken)
+    {
+        using var sha256 = SHA256.Create();
+        var buffer = new byte[81920];
+        int bytesRead;
+        while ((bytesRead = stream.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            sha256.TransformBlock(buffer, 0, bytesRead, null, 0);
+        }
+
+        sha256.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+        return Convert.ToHexString(sha256.Hash ?? Array.Empty<byte>());
     }
 }
 

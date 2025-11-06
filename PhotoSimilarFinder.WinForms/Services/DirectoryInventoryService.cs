@@ -89,7 +89,7 @@ public sealed class DirectoryInventoryService
     private sealed record DirectorySnapshot(IReadOnlyList<FileEntry> Files, DateTime DirectoryLastWriteUtc, DateTime ScannedUtc);
 }
 
-public sealed record FileEntry(string Path, long FileSizeBytes, DateTime LastModifiedUtc)
+public sealed record FileEntry(string Path, long FileSizeBytes, DateTime LastModifiedUtc, string? Sha256Hash = null)
 {
     public override string ToString() => Path;
 }

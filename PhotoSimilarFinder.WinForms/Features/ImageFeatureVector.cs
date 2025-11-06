@@ -15,6 +15,8 @@ public sealed class ImageFeatureVector
 
     public Vector3 AverageColor { get; init; }
 
+    public string Sha256Hash { get; init; } = string.Empty;
+
     public DateTime LastModifiedUtc { get; init; }
         = DateTime.MinValue;
 

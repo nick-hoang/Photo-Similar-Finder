@@ -25,6 +25,7 @@ public partial class MainForm : Form
     private readonly DirectoryInventoryService _inventoryService;
     private readonly ISimilaritySearchService _similaritySearchService;
     private readonly ThumbnailCacheService _thumbnailCache;
+    private readonly StoragePaths _storagePaths;
 
     private AppSettings _settings = AppSettings.CreateDefault();
     private string? _queryImagePath;
@@ -43,7 +44,8 @@ public partial class MainForm : Form
         FeatureIndexingService indexingService,
         DirectoryInventoryService inventoryService,
         ISimilaritySearchService similaritySearchService,
-        ThumbnailCacheService thumbnailCache)
+        ThumbnailCacheService thumbnailCache,
+        StoragePaths storagePaths)
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _featureCache = featureCache ?? throw new ArgumentNullException(nameof(featureCache));
@@ -51,6 +53,7 @@ public partial class MainForm : Form
         _inventoryService = inventoryService ?? throw new ArgumentNullException(nameof(inventoryService));
         _similaritySearchService = similaritySearchService ?? throw new ArgumentNullException(nameof(similaritySearchService));
         _thumbnailCache = thumbnailCache ?? throw new ArgumentNullException(nameof(thumbnailCache));
+        _storagePaths = storagePaths ?? throw new ArgumentNullException(nameof(storagePaths));
 
         InitializeComponent();
 
@@ -102,7 +105,8 @@ public partial class MainForm : Form
         _featureCache.UpdateOptions(new FeatureCacheOptions
         {
             CacheSizeLimitMb = _settings.CacheSizeLimitMb,
-            MaxInMemoryEntries = _settings.MaxInMemoryFeatures
+            MaxInMemoryEntries = _settings.MaxInMemoryFeatures,
+            RootPath = _settings.CacheRootPath
         });
 
         metricsLabel.Visible = _settings.ShowPerformanceMetrics;
