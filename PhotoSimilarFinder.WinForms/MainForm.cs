@@ -26,6 +26,7 @@ public partial class MainForm : Form
     private readonly ISimilaritySearchService _similaritySearchService;
     private readonly ThumbnailCacheService _thumbnailCache;
     private readonly StoragePaths _storagePaths;
+    private readonly CacheMaintenanceService _cacheMaintenanceService;
 
     private AppSettings _settings = AppSettings.CreateDefault();
     private string? _queryImagePath;
@@ -54,6 +55,7 @@ public partial class MainForm : Form
         _similaritySearchService = similaritySearchService ?? throw new ArgumentNullException(nameof(similaritySearchService));
         _thumbnailCache = thumbnailCache ?? throw new ArgumentNullException(nameof(thumbnailCache));
         _storagePaths = storagePaths ?? throw new ArgumentNullException(nameof(storagePaths));
+        _cacheMaintenanceService = new CacheMaintenanceService(_featureCache, _storagePaths);
 
         InitializeComponent();
 
@@ -67,6 +69,7 @@ public partial class MainForm : Form
         await LoadSettingsAsync();
         UpdateFolderSummary();
         ApplySettingsToServices();
+        await RunCacheMaintenanceAsync();
         StartPrefetchIndexing();
     }
 
@@ -113,6 +116,81 @@ public partial class MainForm : Form
         if (!metricsLabel.Visible)
         {
             metricsLabel.Text = string.Empty;
+        }
+    }
+
+    private async Task RunCacheMaintenanceAsync()
+    {
+        try
+        {
+            UpdateStatus("Maintaining cache...");
+            var report = await _cacheMaintenanceService.RunMaintenanceAsync(_settings.CacheSizeLimitMb).ConfigureAwait(true);
+            if (_settings.ShowPerformanceMetrics)
+            {
+                metricsLabel.Text = $"Cache ready · removed {report.RemovedEntries} · db {report.DatabaseMegabytes:F1} MB";
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Cache maintenance failed.\n{ex.Message}", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            if (!_isSearching)
+            {
+                UpdateStatus("Ready");
+            }
+        }
+    }
+
+    private async Task RebuildCacheAsync()
+    {
+        try
+        {
+            UpdateStatus("Clearing caches...");
+            await Task.Run(async () =>
+            {
+                // Clear feature cache
+                await _featureCache.ClearAllAsync().ConfigureAwait(false);
+
+                // Clear thumbnail cache (memory + disk)
+                _thumbnailCache.Clear();
+                if (Directory.Exists(_storagePaths.ThumbnailsDirectory))
+                {
+                    var files = Directory.GetFiles(_storagePaths.ThumbnailsDirectory);
+                    foreach (var file in files)
+                    {
+                        try
+                        {
+                            File.Delete(file);
+                        }
+                        catch
+                        {
+                            // Ignore individual file deletion errors
+                        }
+                    }
+                }
+
+                // Clear directory inventory cache (invalidate all enabled folders)
+                foreach (var folder in _settings.GetEnabledFolders())
+                {
+                    _inventoryService.Invalidate(folder);
+                }
+            }).ConfigureAwait(true);
+
+            UpdateStatus("Cache cleared. Indexing will start automatically.");
+            
+            if (_settings.ShowPerformanceMetrics)
+            {
+                metricsLabel.Text = "Cache cleared · rebuild started";
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Failed to clear cache.\n{ex.Message}", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -252,6 +330,16 @@ public partial class MainForm : Form
             await SaveSettingsAsync().ConfigureAwait(false);
             UpdateFolderSummary();
             ApplySettingsToServices();
+
+            if (dialog.ResultRebuildCache)
+            {
+                await RebuildCacheAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                await RunCacheMaintenanceAsync().ConfigureAwait(false);
+            }
+
             StartPrefetchIndexing();
         }
         else if (initialLaunch && !_settings.SourceFolders.Any())

@@ -10,11 +10,15 @@ Scale Photo Similar Finder to handle very large libraries (tens of thousands of 
 - Persist thumbnails and artifacts in organized cache directories with quotas and cleanup utilities.
 - Add cache maintenance commands (prune stale entries, rebuild indices), ensuring data integrity before search starts.
 - Lay groundwork for remote storage support (design abstraction for file providers).
+- Introduce centralized path management for data/log/thumbnail roots and expose configuration to relocate cache volumes.
 
-#### 2. Feature Extraction Pipeline
+#### 2. Feature Extraction Pipeline *(partially implemented)*
+- ✅ **Use thumbnail cache for feature extraction**: Extract features from pre-generated thumbnails (default 512px max) instead of original images, dramatically reducing processing time and memory usage.
+- ✅ **Disk-persisted thumbnail cache**: Thumbnails are cached on disk and reused across sessions, with automatic invalidation based on file modification time.
 - Create background worker service to continuously scan configured folders, compute embeddings, thumbnails, and metadata.
 - Track per-file checksums (SHA-256) to avoid redundant processing; detect moves/duplicates.
 - Support GPU acceleration for embedding extraction; auto-detect hardware.
+- ✅ **Fast pixel access**: Use LockBits/Marshal.Copy for histogram computation on cached thumbnails for optimal performance.
 
 #### 3. Similarity Engine
 - Replace hybrid heuristic with learned embeddings (ONNX model) and optional histogram fallback.
@@ -25,6 +29,7 @@ Scale Photo Similar Finder to handle very large libraries (tens of thousands of 
 - Ensure streaming image processing; avoid loading entire files in memory.
 - Use SIMD/GPU paths for distance computations; configure parallelism per subsystem.
 - Add dynamic throttling to keep UI responsive under heavy load.
+- Build a multi-stage pipeline (IO → hashing → decoding) with bounded parallelism to keep disks and CPUs saturated without overloading memory.
 
 #### 5. Directory Inventory & Sync
 - Maintain directory snapshots with USN Journal/FileSystemWatcher fallback; schedule full and incremental scans.

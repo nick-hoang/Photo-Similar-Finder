@@ -69,6 +69,8 @@ public partial class ManageFoldersForm : Form
     public bool ResultPrefilterEnabled { get; private set; }
         = true;
 
+    public bool ResultRebuildCache { get; private set; }
+
     private decimal ClampMaxResults(int value)
     {
         if (value < numericMaxResults.Minimum)
@@ -268,6 +270,28 @@ public partial class ManageFoldersForm : Form
 
         folder.IsEnabled = e.Item.Checked;
         e.Item.SubItems[1].Text = folder.IsEnabled ? "Enabled" : "Disabled";
+    }
+
+    private void BtnRebuildCache_Click(object? sender, EventArgs e)
+    {
+        var result = MessageBox.Show(
+            this,
+            "This will clear all feature cache and thumbnail cache, then rebuild the indexes.\n\n" +
+            "This operation may take a while depending on the number of images.\n\n" +
+            "Continue?",
+            "Rebuild Indexes and Cache",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Question,
+            MessageBoxDefaultButton.Button2);
+
+        if (result != DialogResult.Yes)
+        {
+            return;
+        }
+
+        ResultRebuildCache = true;
+        DialogResult = DialogResult.OK;
+        Close();
     }
 }
 

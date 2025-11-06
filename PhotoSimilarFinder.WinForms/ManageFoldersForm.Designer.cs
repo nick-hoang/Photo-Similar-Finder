@@ -31,6 +31,7 @@ partial class ManageFoldersForm
         btnRemoveFolder = new System.Windows.Forms.Button();
         btnEnableAll = new System.Windows.Forms.Button();
         btnDisableAll = new System.Windows.Forms.Button();
+        btnRebuildCache = new System.Windows.Forms.Button();
         settingsPanel = new System.Windows.Forms.FlowLayoutPanel();
         lblMaxResults = new System.Windows.Forms.Label();
         numericMaxResults = new System.Windows.Forms.NumericUpDown();
@@ -107,6 +108,7 @@ partial class ManageFoldersForm
         actionButtonsPanel.Controls.Add(btnRemoveFolder);
         actionButtonsPanel.Controls.Add(btnEnableAll);
         actionButtonsPanel.Controls.Add(btnDisableAll);
+        actionButtonsPanel.Controls.Add(btnRebuildCache);
         actionButtonsPanel.Location = new System.Drawing.Point(15, 15);
         actionButtonsPanel.Name = "actionButtonsPanel";
         actionButtonsPanel.Size = new System.Drawing.Size(396, 58);
@@ -159,6 +161,18 @@ partial class ManageFoldersForm
         btnDisableAll.Text = "Disable All";
         btnDisableAll.UseVisualStyleBackColor = true;
         btnDisableAll.Click += BtnDisableAll_Click;
+        // 
+        // btnRebuildCache
+        // 
+        btnRebuildCache.AutoSize = true;
+        btnRebuildCache.Location = new System.Drawing.Point(399, 3);
+        btnRebuildCache.Name = "btnRebuildCache";
+        btnRebuildCache.Padding = new System.Windows.Forms.Padding(10, 5, 10, 5);
+        btnRebuildCache.Size = new System.Drawing.Size(124, 50);
+        btnRebuildCache.TabIndex = 4;
+        btnRebuildCache.Text = "Rebuild Cache";
+        btnRebuildCache.UseVisualStyleBackColor = true;
+        btnRebuildCache.Click += BtnRebuildCache_Click;
         // 
         // settingsPanel
         // 
@@ -374,9 +388,9 @@ partial class ManageFoldersForm
         ClientSize = new System.Drawing.Size(1024, 461);
         Controls.Add(listViewFolders);
         Controls.Add(bottomPanel);
-        FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
-        MinimizeBox = false;
+        FormBorderStyle = System.Windows.Forms.FormBorderStyle.Sizable;
+        MaximizeBox = true;
+        MinimizeBox = true;
         Name = "ManageFoldersForm";
         StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
         Text = "Manage Source Folders";
@@ -407,6 +421,7 @@ partial class ManageFoldersForm
     private System.Windows.Forms.Button btnRemoveFolder;
     private System.Windows.Forms.Button btnEnableAll;
     private System.Windows.Forms.Button btnDisableAll;
+    private System.Windows.Forms.Button btnRebuildCache;
     private System.Windows.Forms.FlowLayoutPanel settingsPanel;
     private System.Windows.Forms.Label lblMaxResults;
     private System.Windows.Forms.NumericUpDown numericMaxResults;

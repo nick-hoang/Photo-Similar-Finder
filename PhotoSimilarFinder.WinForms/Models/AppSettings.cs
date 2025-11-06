@@ -57,6 +57,11 @@ public class AppSettings
     /// </summary>
     public int MaxInMemoryFeatures { get; set; } = 0;
 
+    /// <summary>
+    /// Maximum edge size (in pixels) for thumbnails used in feature extraction (default: 512).
+    /// </summary>
+    public int FeatureExtractionThumbnailSize { get; set; } = 512;
+
     public static AppSettings CreateDefault() => new();
 
     public IEnumerable<string> GetEnabledFolders()

@@ -12,11 +12,13 @@ static class Program
     {
         ApplicationConfiguration.Initialize();
 
-        using var thumbnailCache = new ThumbnailCacheService();
         var settingsService = new SettingsService();
-        var storagePaths = new StoragePaths();
+        var settings = settingsService.LoadAsync().GetAwaiter().GetResult() ?? Models.AppSettings.CreateDefault();
+        var storagePaths = new StoragePaths(settings.CacheRootPath);
+        
+        using var thumbnailCache = new ThumbnailCacheService(storagePaths, enableDiskCache: true);
         var featureCache = new FeatureCacheService(storagePaths);
-        var featureExtractor = new ImageFeatureExtractor();
+        var featureExtractor = new ImageFeatureExtractor(thumbnailCache, settings.FeatureExtractionThumbnailSize);
         var directoryInventory = new DirectoryInventoryService();
         var similarityService = new HybridSimilaritySearchService(featureCache, featureExtractor, directoryInventory);
         var indexingService = new FeatureIndexingService(featureCache, featureExtractor, directoryInventory);

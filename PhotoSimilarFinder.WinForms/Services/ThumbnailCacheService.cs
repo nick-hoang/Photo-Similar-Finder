@@ -4,6 +4,8 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -12,6 +14,18 @@ namespace PhotoSimilarFinder.WinForms.Services;
 public sealed class ThumbnailCacheService : IDisposable
 {
     private readonly ConcurrentDictionary<string, CacheEntry> _memoryCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly StoragePaths? _storagePaths;
+    private readonly bool _enableDiskCache;
+
+    public ThumbnailCacheService(StoragePaths? storagePaths = null, bool enableDiskCache = true)
+    {
+        _storagePaths = storagePaths;
+        _enableDiskCache = enableDiskCache && storagePaths != null;
+        if (_enableDiskCache)
+        {
+            Directory.CreateDirectory(_storagePaths!.ThumbnailsDirectory);
+        }
+    }
 
     public Task<Image?> GetThumbnailAsync(string filePath, int maxEdge, CancellationToken cancellationToken = default)
     {
@@ -49,23 +63,69 @@ public sealed class ThumbnailCacheService : IDisposable
         var lastWrite = File.GetLastWriteTimeUtc(filePath);
         var cacheKey = BuildCacheKey(filePath, maxEdge);
 
+        // Check memory cache first
         if (_memoryCache.TryGetValue(cacheKey, out var entry) && entry.LastWriteUtc == lastWrite)
         {
             entry.LastAccessUtc = DateTime.UtcNow;
             return Clone(entry.Image);
         }
 
+        // Try disk cache if enabled
+        if (_enableDiskCache)
+        {
+            var diskPath = GetDiskCachePath(filePath, maxEdge);
+            if (File.Exists(diskPath))
+            {
+                var diskInfo = new FileInfo(diskPath);
+                if (diskInfo.LastWriteTimeUtc >= lastWrite)
+                {
+                    try
+                    {
+                        using var diskStream = new FileStream(diskPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                        var diskThumbnail = new Bitmap(diskStream);
+                        var newEntry = new CacheEntry(diskThumbnail, lastWrite, DateTime.UtcNow);
+                        _memoryCache.AddOrUpdate(cacheKey, newEntry, (_, oldEntry) =>
+                        {
+                            oldEntry.Image.Dispose();
+                            return newEntry;
+                        });
+                        return Clone(diskThumbnail);
+                    }
+                    catch
+                    {
+                        // Disk cache corrupted, regenerate
+                    }
+                }
+            }
+        }
+
+        // Create new thumbnail
         var thumbnail = CreateThumbnail(filePath, maxEdge, cancellationToken);
         if (thumbnail == null)
         {
             return null;
         }
 
-        var newEntry = new CacheEntry(thumbnail, lastWrite, DateTime.UtcNow);
-        _memoryCache.AddOrUpdate(cacheKey, newEntry, (_, oldEntry) =>
+        // Save to disk cache if enabled
+        if (_enableDiskCache)
+        {
+            try
+            {
+                var diskPath = GetDiskCachePath(filePath, maxEdge);
+                Directory.CreateDirectory(Path.GetDirectoryName(diskPath)!);
+                thumbnail.Save(diskPath, ImageFormat.Png);
+            }
+            catch
+            {
+                // Disk save failed, continue with memory cache only
+            }
+        }
+
+        var newEntry2 = new CacheEntry(thumbnail, lastWrite, DateTime.UtcNow);
+        _memoryCache.AddOrUpdate(cacheKey, newEntry2, (_, oldEntry) =>
         {
             oldEntry.Image.Dispose();
-            return newEntry;
+            return newEntry2;
         });
 
         return Clone(thumbnail);
@@ -132,6 +192,21 @@ public sealed class ThumbnailCacheService : IDisposable
             var suffix = $"|{size}";
             suffix.AsSpan().CopyTo(span[p.Length..]);
         });
+
+    private string GetDiskCachePath(string filePath, int maxEdge)
+    {
+        if (!_enableDiskCache || _storagePaths == null)
+        {
+            throw new InvalidOperationException("Disk cache not enabled");
+        }
+
+        // Create a safe filename from the file path hash
+        using var sha256 = SHA256.Create();
+        var hashBytes = sha256.ComputeHash(Encoding.UTF8.GetBytes(filePath));
+        var hashString = Convert.ToHexString(hashBytes).Substring(0, 16);
+        var fileName = $"{hashString}_{maxEdge}.png";
+        return Path.Combine(_storagePaths.ThumbnailsDirectory, fileName);
+    }
 
     private sealed class CacheEntry
     {

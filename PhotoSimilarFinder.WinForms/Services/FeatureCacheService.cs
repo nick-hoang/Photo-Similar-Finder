@@ -73,21 +73,23 @@ public sealed class FeatureCacheService : IDisposable
         CancellationToken cancellationToken = default,
         FileEntry? metadata = null)
     {
-        var lastWrite = metadata?.LastModifiedUtc ?? File.GetLastWriteTimeUtc(filePath);
+        // Normalize path to ensure consistent format
+        var normalizedPath = Path.GetFullPath(filePath);
+        var lastWrite = metadata?.LastModifiedUtc ?? File.GetLastWriteTimeUtc(normalizedPath);
 
-        var cached = await TryGetAsync(filePath, cancellationToken, metadata).ConfigureAwait(false);
+        var cached = await TryGetAsync(normalizedPath, cancellationToken, metadata).ConfigureAwait(false);
         if (cached != null && cached.LastModifiedUtc == lastWrite)
         {
             return cached;
         }
 
-        var vector = await extractor.ExtractAsync(filePath, cancellationToken).ConfigureAwait(false);
+        var vector = await extractor.ExtractAsync(normalizedPath, cancellationToken).ConfigureAwait(false);
         if (vector == null)
         {
             return null;
         }
 
-        await StoreAsync(filePath, vector, cancellationToken, metadata).ConfigureAwait(false);
+        await StoreAsync(normalizedPath, vector, cancellationToken, metadata).ConfigureAwait(false);
         return vector;
     }
 
@@ -96,7 +98,10 @@ public sealed class FeatureCacheService : IDisposable
         CancellationToken cancellationToken = default,
         FileEntry? metadata = null)
     {
-        if (TryGetFromMemory(filePath, out var vector))
+        // Normalize path to ensure consistent format
+        var normalizedPath = Path.GetFullPath(filePath);
+
+        if (TryGetFromMemory(normalizedPath, out var vector))
         {
             if (metadata == null || vector!.LastModifiedUtc == metadata.LastModifiedUtc)
             {
@@ -104,10 +109,10 @@ public sealed class FeatureCacheService : IDisposable
                 return vector;
             }
 
-            RemoveFromMemory(filePath);
+            RemoveFromMemory(normalizedPath);
         }
 
-        var doc = await Task.Run(() => Collection.FindById(filePath), cancellationToken).ConfigureAwait(false);
+        var doc = await Task.Run(() => Collection.FindById(normalizedPath), cancellationToken).ConfigureAwait(false);
         if (doc == null)
         {
             Interlocked.Increment(ref _cacheMisses);
@@ -115,12 +120,12 @@ public sealed class FeatureCacheService : IDisposable
         }
 
         vector = Map(doc);
-        AddToMemory(filePath, vector);
+        AddToMemory(normalizedPath, vector);
 
         if (metadata != null && vector.LastModifiedUtc != metadata.LastModifiedUtc)
         {
             Interlocked.Increment(ref _cacheMisses);
-            RemoveFromMemory(filePath);
+            RemoveFromMemory(normalizedPath);
             return null;
         }
 
@@ -134,11 +139,14 @@ public sealed class FeatureCacheService : IDisposable
         CancellationToken cancellationToken = default,
         FileEntry? metadata = null)
     {
-        AddToMemory(filePath, vector);
+        // Normalize path to ensure consistent format
+        var normalizedPath = Path.GetFullPath(filePath);
+
+        AddToMemory(normalizedPath, vector);
 
         var doc = new FeatureDocument
         {
-            Path = filePath,
+            Path = normalizedPath,
             PerceptualHash = vector.PerceptualHash,
             Histogram = vector.Histogram,
             Width = vector.Width,
@@ -149,7 +157,19 @@ public sealed class FeatureCacheService : IDisposable
             FileSizeBytes = metadata?.FileSizeBytes ?? vector.FileSizeBytes
         };
 
-        await Task.Run(() => Collection.Upsert(doc), cancellationToken).ConfigureAwait(false);
+        await Task.Run(() =>
+        {
+            try
+            {
+                Collection.Upsert(doc);
+            }
+            catch (LiteException ex) when (ex.Message.Contains("duplicate key") || ex.Message.Contains("unique index"))
+            {
+                // If Upsert fails due to unique index violation, delete and re-insert
+                Collection.Delete(normalizedPath);
+                Collection.Insert(doc);
+            }
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task PrefetchAsync(
@@ -212,6 +232,24 @@ public sealed class FeatureCacheService : IDisposable
         foreach (var path in pathSet)
         {
             RemoveFromMemory(path);
+        }
+    }
+
+    public async Task ClearAllAsync(CancellationToken cancellationToken = default)
+    {
+        await Task.Run(() =>
+        {
+            lock (_databaseLock)
+            {
+                EnsureDatabaseLocked();
+                Collection.DeleteAll();
+            }
+        }, cancellationToken).ConfigureAwait(false);
+
+        lock (_memoryLock)
+        {
+            _memoryCache.Clear();
+            _lru.Clear();
         }
     }
 
